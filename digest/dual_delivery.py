@@ -398,21 +398,29 @@ def run_dual(cfg: dict, state: dict, now: datetime, subs: list[dict],
     """Drive daily + weekly independently; previews have no state changes."""
     from .mail import deliver
 
+    if mode == "preview-editorial":
+        # Only this explicit no-mail invocation uses temporary overrides.
+        # No writes to the private YAML or activation/delivery receipts.
+        cfg = deepcopy(cfg)
+        cfg["settings"].setdefault("dual_delivery", {}).update(
+            {"review_style": True, "daily_ai_enabled": True})
+        cfg["settings"].setdefault("editorial_priority", {})["enabled"] = True
+        cfg["settings"]["save_reports"] = True
     settings = cfg["settings"]
     opts = options(settings)
-    is_preview = mode in {"preview-daily", "preview-daily-ai", "preview-weekly"}
+    is_preview = mode in {"preview-daily", "preview-daily-ai", "preview-weekly", "preview-editorial"}
     if not is_preview and ensure_activation(state, now):
         # Activation must survive a skipped scheduled run and must not mark
         # any paper as sent.
         save_state(state, state_path)
 
-    run_daily = mode in {"auto", "daily-brief", "preview-daily", "preview-daily-ai"}
+    run_daily = mode in {"auto", "daily-brief", "preview-daily", "preview-daily-ai", "preview-editorial"}
     if run_daily and (is_preview or due(
             "daily", state, now, opts, manual=mode == "daily-brief")):
         selected = select_daily(state, subs, int(opts["daily_max_records"]), settings)
         count = sum(len(records) for records in selected.values())
         history_preview = False
-        if count == 0 and mode == "preview-daily-ai":
+        if count == 0 and mode in {"preview-daily-ai", "preview-editorial"}:
             selected = select_recent_notified_for_ai_preview(
                 state, subs, cap=min(5, int(opts["daily_ai_max_records"])))
             count = sum(len(records) for records in selected.values())

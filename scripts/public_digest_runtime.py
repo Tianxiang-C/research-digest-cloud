@@ -20,11 +20,11 @@ SOURCE_ROOT = Path(__file__).resolve().parents[1]
 
 ALLOWED_MODES = {
     "auto", "scan", "preview-daily", "preview-daily-ai",
-    "preview-weekly", "preview-layout", "mail-test", "probe",
+    "preview-weekly", "preview-editorial", "preview-layout", "mail-test", "probe",
 }
 NON_SENDING_MODES = {
     "scan", "preview-daily", "preview-daily-ai",
-    "preview-weekly", "preview-layout", "probe",
+    "preview-weekly", "preview-editorial", "preview-layout", "probe",
 }
 
 

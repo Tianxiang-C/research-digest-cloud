@@ -113,3 +113,32 @@ def test_missing_quartile_system_is_not_verified():
     settings={"editorial_priority":{"enabled":True,"journal_quartiles":{
         "1234-5678":{"quartile":1,"source":"Unknown","category":"Unknown"}}}}
     assert priority.score({"issn":"1234-5678"},settings,set(),{})==0
+
+
+def test_editorial_preview_overrides_only_in_memory_and_never_sends(monkeypatch, tmp_path):
+    from copy import deepcopy
+    from digest import dual_delivery as dual
+    from scripts import public_digest_runtime as runtime
+    cfg = {"settings": {"dual_delivery": {"review_style": False}, "save_reports": False},
+           "subscriptions": [{"id": "a", "name": "A"}]}
+    state = {"papers": {}}
+    original = deepcopy(cfg)
+    original_state = deepcopy(state)
+    chosen = {"a": [record("sample")]}
+    monkeypatch.setattr(dual, "select_daily", lambda s, subs, cap, settings: (
+        chosen if settings["editorial_priority"]["enabled"] else pytest.fail("priority disabled")))
+    def render(*args, **kwargs):
+        settings = args[3]
+        assert settings["dual_delivery"]["review_style"]
+        assert settings["dual_delivery"]["daily_ai_enabled"]
+        assert kwargs["use_ai"]
+        return "<p>preview</p>", "preview"
+    monkeypatch.setattr(dual, "render_daily", render)
+    monkeypatch.setattr("digest.mail.deliver", lambda *a, **k: pytest.fail("SMTP called"))
+    monkeypatch.setattr(dual, "save_state", lambda *a, **k: pytest.fail("state saved"))
+    dual.run_dual(cfg, state, datetime(2026,1,1), cfg["subscriptions"],
+                  tmp_path/"state.json", tmp_path/"reports", "preview-editorial")
+    assert cfg == original and state == original_state
+    assert len(list((tmp_path/"reports").glob("preview-editorial-*.md"))) == 1
+    assert "preview-editorial" in runtime.NON_SENDING_MODES
+    assert "preview-editorial" in runtime.ALLOWED_MODES

@@ -431,7 +431,7 @@ def run(args: argparse.Namespace) -> None:
             return
 
     strategy = cfg["settings"].get("delivery_strategy", "legacy")
-    dual_modes = {"daily-brief", "weekly-review", "preview-daily", "preview-daily-ai", "preview-weekly"}
+    dual_modes = {"daily-brief", "weekly-review", "preview-daily", "preview-daily-ai", "preview-weekly", "preview-editorial"}
     if strategy != "dual" and args.mode in {"daily-brief", "weekly-review"}:
         raise ValueError("请先在控制台启用双层推送模式，避免误触发正式邮件")
     if strategy == "dual" or args.mode in dual_modes:
@@ -526,7 +526,7 @@ def run(args: argparse.Namespace) -> None:
 
 def main():
     parser = argparse.ArgumentParser(description="Personal research digest")
-    parser.add_argument("--mode", choices=["auto", "scan", "scan-scheduled", "send", "mail-test", "preview", "preview-small", "ask", "probe", "daily-brief", "weekly-review", "preview-daily", "preview-daily-ai", "preview-weekly"], default="auto")
+    parser.add_argument("--mode", choices=["auto", "scan", "scan-scheduled", "send", "mail-test", "preview", "preview-small", "ask", "probe", "daily-brief", "weekly-review", "preview-daily", "preview-daily-ai", "preview-weekly", "preview-editorial"], default="auto")
     parser.add_argument("--subscription", help="只发送/预览指定订阅 ID")
     parser.add_argument("--paper", help="用 ask 模式追问的论文 ID")
     parser.add_argument("--question", help="用 ask 模式追问的内容")

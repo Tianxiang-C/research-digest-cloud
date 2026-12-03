@@ -1,32 +1,39 @@
 # Research Digest Cloud
 
-Cross-publisher OA academic literature monitoring and AI-assisted digests.
+个人学术文摘系统的安全源码仓库。支持 OpenAlex 检索、跨出版社 OA 正文、Gemini/DeepSeek 解读、日报/周报及 Cloudflare 管理界面源码。
 
-**Migration staging repository — production scheduling is not enabled.**
+> **迁移阶段：本仓库仍为 Private，生产定时推送默认关闭。**
 
-This repository contains only a sanitized snapshot of the Research Digest application.
-The original `Tianxiang-C/research-digest` repository remains **private**
-and is the sole source of truth for production subscriptions, delivery receipts,
-historical reports, and AI checkpoints.
+## 两个仓库的职责
 
-## Safety boundaries
+| 仓库 | 内容 | 可见性 |
+| --- | --- | --- |
+| `Tianxiang-C/research-digest-cloud` | 脱敏源码、单元测试、只读公开 CI、受控生产工作流 | 当前 Private；完成迁移后 Public |
+| `Tianxiang-C/research-digest` | 真实订阅、已发送记录、历史报告、AI 缓存及控制台写入目标 | **始终 Private** |
 
-- **No personal subscriptions, state, generated reports, or API keys** belong in this repository.
-- The committed `config/subscriptions.yaml` is deliberately an **empty example**, never the actual production config.
-- The `data/` and `reports/` paths are ignored and must not be published.
-- Do not enable a production scheduler before a separately authorized, private-data checkout and write-back are verified and the original scheduler is disabled.
-- Public pull requests must never have access to SMTP credentials, AI API keys, or private-repository credentials.
-- Production GitHub Actions logs must not expose private subscription names, identifiers or generated papers.
+本仓库的 `config/subscriptions.yaml` 只有空的 `subscriptions: []`，不能在这里保存实际个人订阅。没有继承旧仓库的 Git 历史，也没有复制 `data/` 和 `reports/`。
 
-This clean-history import is a staging step. It does **not** change the existing
-Research Digest delivery service or Cloudflare console.
+## Actions 的安全机制
 
-## Development
+- 生产工作流 `.github/workflows/digest.yml` 只从受信任的 `main` 分支运行；没有 PR 触发入口。
+- 没有变量 `DIGEST_PRODUCTION_ENABLED=true` 时，自动 cron 的 Job **跳过**；手动模式默认 `preview-daily`，不会发邮件。
+- 生产运行通过 `DIGEST_PRIVATE_REPO_TOKEN` 仅 checkout 旧私人仓库到单独的 `private-data/`；公开源码保持只读。
+- Python 的 `DIGEST_DATA_ROOT` 指向私人目录；正文处理、报告、去重状态、AI checkpoint 均写回私人目录。绝不对新公开源码仓库提交真实数据。
+- 私人订阅与论文日志不会打印到公开 Actions 日志中，故障告警的冷却状态也保存在旧私人仓库。
+- Cloudflare 现有 GitHub App、登录和控制台仍指向旧私人仓库，不需要重新部署或更换 OAuth。
+
+## 开发与验证
 
 ```bash
 pip install -r requirements-dev.txt
+python scripts/check_public_source.py
 python -m pytest -q
-cd console && npm install && npm test
+
+cd console
+npm install --omit=dev
+npm test
 ```
 
-The source code is versioned separately from actual private user data.
+使用 `config/subscriptions.yaml` 空订阅模板执行测试。仓库源码公开并不代表任意人可以调用生产 API、读取私人订阅或使用新仓库的 Secrets。
+
+**迁移激活步骤、私有令牌权限、回滚办法请看 [docs/MIGRATION.md](docs/MIGRATION.md)。**

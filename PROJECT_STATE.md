@@ -5,8 +5,8 @@
 ## 1. 版本与架构
 
 - 当前生产基线：**v0.9.7.1**（2026-11-24，旧仓库 README/CHANGELOG）。
-- 新源码仓库：`research-digest-cloud`，main；已公开，等待权限验收及生产切换，尚未正式发布独立版本。迁移代码基线 `0ea8c07a23e79b98f2fe453e1270672998e31ca1`，迁移文档基线 `8cabc9f8124ad70eae3fdd379aef63ef5f206ab3`。
-- 旧仓库：`research-digest`，main，始终 Private；当前唯一生产运行仓库及私人数据存储。
+- 新源码仓库：`research-digest-cloud`，main；已公开并启用生产调度，首次正式邮件待验收，尚未正式发布独立版本。迁移代码基线 `0ea8c07a23e79b98f2fe453e1270672998e31ca1`，迁移文档基线 `8cabc9f8124ad70eae3fdd379aef63ef5f206ab3`。
+- 旧仓库：`research-digest`，main，始终 Private；私人数据存储及 Cloudflare 控制台写入目标，旧 Actions 已停用（用户 CLI 确认）。
 - 2026-12-03 已通过 GitHub 元数据核实新源码仓库 Public，旧数据仓库 Private。
 - Cloudflare 管理控制台继续使用既有部署及旧仓库写入目标；本轮未改动部署或认证，在线部署版本未独立核验。
 
@@ -31,7 +31,7 @@
 | 跨仓库无邮件预览 | 已通过：run 47113897750，所有步骤 success，旧私人仓库产生报告提交；无公开运行 artifact |
 | AI 日报预览 | 已通过：run 47114148488 completed/success；私人报告包含 AI 解读及证据等级，新增两个 AI 缓存；未分别验证模型主备及科学事实正确性 |
 | 公开前安全审计 | 已初审 main 文件树、29 个可检索提交的 105 个文件变更及两次预览日志；未发现检查范围内的私有路径/常见密钥格式。用户提供 Gitleaks 独立扫描通过；main 未受保护，其他权限设置待核实 |
-| 新仓库 Public、生产切换 | 已公开新仓库，旧仓库仍 Private；main 基础保护已生效；SMTP 及正式切换待验收。用户此前设新生产变量为 false |
+| 新仓库 Public、生产切换 | 已公开新仓库，旧仓库仍 Private；main 基础保护已生效；用户 CLI 确认旧工作流全部 disabled_manually，新生产变量 true；首次正式运行及邮件待验收 |
 
 ## 4. 重要约束与未解决问题
 
@@ -46,7 +46,7 @@
 1. 已完成：10 项 Secrets 名称核对及 `preview-daily` 验收。
 2. 已完成：`preview-daily-ai` 运行及私人报告/AI 缓存验收。SMTP 实际发送、模型主备分别验证、生产开关及旧调度状态仍待核实。
 3. 已完成独立 Gitleaks 最终扫描、安全加固 CI 及无邮件预览复验；下一步检查仓库可信写入者和 Actions 策略，公开后配置 main 保护，确认 SMTP 和生产切换。
-4. 经用户确认后公开新仓库，按迁移清单停用旧生产调度和多余 CI，再启用新生产调度；核对实际邮件、旧仓库状态及去重，必要时按清单回滚。
+4. 已完成公开及生产开关切换（用户 CLI 确认）；公开状态预览通过。下一步核实首次正式定时运行、实际邮件、旧仓库状态及去重，必要时按迁移清单回滚。
 5. 迁移验收后恢复常规功能开发，按用户优先级确定后续迭代，不预先承诺未确认功能。
 
 ## 6. 开发交接
@@ -122,3 +122,10 @@
 - GitHub API 核实规则 `Protect main`（ID 28663502）处于 active，目标默认分支，规则 deletion / non_fast_forward，无 bypass actors；main protected=true。仅禁止删除和非快进推送，不要求 PR 或 CI；可信写入者仍是安全前提。
 - 用户报告公开后的权限设置已完成；连接器不能独立读取完整协作者及 Actions 策略，最终由用户核实。两个仓库可见性再次核实为新 public、旧 private。
 - 已核对旧仓库工作流文件为 digest.yml、tests.yml、failure-alert.yml。切换前建议先在公开状态下执行一次不发邮件的预览以确认新 Actions 策略与运行环境；确认成功且无旧运行尚未结束后，依序停用旧工作流并启用新生产。未执行任何生产切换；SMTP 实际投递待验收。
+
+## 18. 生产调度切换（2026-12-03）
+
+- 公开状态下无邮件预览 [run 47124516266](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/47124516266) 已核实 completed/success，全部步骤成功。旧私人仓库提交 `7b3b25b7923b3d8a39eb224c432ad274f0e6456d` 新增两份报告；无 artifacts。399 行完整运行日志未匹配常见密钥格式、邮箱、DOI、私人报告或 AI 缓存文件名，存在私有日志抑制及持久化成功标记。故障告警正确跳过。
+- 用户提供 CLI 回显：旧 `digest.yml`、`tests.yml`、`failure-alert.yml` 全部 disabled_manually，所列最近五次旧运行均已结束；随后设置新 `DIGEST_PRODUCTION_ENABLED=true` 成功。连接器无法独立读取变量和工作流启停设置；以用户 CLI 为证据。旧仓库不再承担生产调度；新仓库成为生产执行端。
+- 新生产 cron 保持 UTC+8 09:37、10:37、14:37、22:37，实际触发可能延迟，按配置与投递记录决定是否发信。尚未观察到切换后的正式定时运行，SMTP、实际邮件与去重验收待完成。旧控制台源码静态检查未发现 Actions dispatch 路径，未对实际在线控制台做功能测试；未修改 Cloudflare、密钥、业务逻辑或仓库权限。
+- 若正式运行失败，先关闭新生产变量、确认无在途新生产任务后再启用旧 digest 与故障告警；避免双调度。首次投递验收完成后恢复常规开发。

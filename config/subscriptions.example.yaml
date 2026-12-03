@@ -1,0 +1,106 @@
+# 可自由增删、启停订阅。query 支持 OpenAlex 布尔检索：AND/OR/NOT、括号、英文双引号。
+# journals 填 ISSN，不用期刊名称匹配，避免误认同名期刊。
+# mode: query | journal | both | scholar | multi；both 是期刊与关键词交集。
+settings:
+  timezone: Asia/Shanghai
+  lookback_days: 45
+  scan_once_per_day: true # 兼容旧配置；优先使用下方的检索间隔
+  scan_interval_hours: 24 # 每日检索一次；独立于邮件推送
+  # v0.9.0 先保留已验证稳定的旧周报；在控制台切换 dual 后才启用新模式。
+  delivery_strategy: dual # 已按当前用户选择启用每日简报＋每周深度综述
+  # 原有周报也可全局设置，且不覆盖各个订阅保存过的个别计划。
+  legacy_schedule_mode: per_subscription # per_subscription | global
+  legacy_global_delivery:
+    frequency: weekly
+    time: 09:15
+    weekdays:
+      - sunday
+    weekday: sunday
+  dual_delivery:
+    daily_time: 09:15
+    daily_max_records: 30
+    weekly_weekday: sunday
+    weekly_time: 10:15
+    weekly_max_detailed_papers: 8
+    weekly_lookback_days: 7
+    brief_excerpt_chars: 120
+    daily_ai_enabled: true
+    daily_ai_max_records: 30
+    daily_ai_batch_size: 8
+  # 默认保持各订阅独立推送；可选 daily_bundle 每日一封自动汇总。
+  email_delivery:
+    mode: per_subscription
+    time: 09:15
+  # 单个关键词订阅最多完整分页读取 300 条。2026-11-24 真实结果已达 236；
+  # 不再因旧 200 条上限而重复失败，仍在更高阈值明确报错，绝不静默截断。
+  max_papers_per_subscription: 300 # 最多三页*100；超限明确失败
+  max_scan_pages: 3
+  backlog_alert_threshold: 100 # 未推送文献过多时提示，不自动额外发邮件
+  journal_max_records_per_source: 500
+  journal_max_pages_per_source: 10
+  crossref_created_lookback_days: 14
+  crossref_index_lookback_days: 7
+  europe_pmc_index_lookback_days: 14
+  # 全部到期订阅合计的重点解读上限（不是各订阅分别 8 篇）
+  max_detailed_papers: 8
+  # 一次可看更多书目，但 AI 重点解读仍只限 8 篇，未发送记录继续留在队列。
+  max_records_per_digest: 60
+  # 非重点论文仅显示公开摘要节选，不单独调用 AI。
+  brief_excerpt_chars: 200
+  # 跨所有到期订阅合计：单封邮件最多精确 DOI 补查 Crossref 12 次。
+  # 期刊检索本身的 Crossref 查询不包含在这里。
+  max_crossref_lookups_per_digest: 12
+  affiliation_enrichment:
+    enabled: true
+    max_lookups_per_report: 8
+  # v0.9.6 跨出版社 OA 全文：OpenAlex TEI/XML → 缓存 PDF → PMC →
+  # 已核实 OA 来源 PDF；不保存全文到 GitHub，不绕过登录。
+  fulltext:
+    enabled: true
+    daily_max_chars: 8000
+    weekly_max_chars: 14000
+    daily_max_papers: 30
+    weekly_max_papers: 8
+    daily_fetch_seconds: 150
+    weekly_fetch_seconds: 120
+    # 每次 AI 生成最多下载 12 个 OpenAlex 缓存文件（约 $0.12 额度），
+    # 与其他 API 调用共用每日 $1 免费额度。预览重复运行也会消耗额度。
+    openalex_max_content_files: 12
+    max_oa_pdf_locations: 3
+    # 仅针对 OpenAlex 确认 OA 的候选 PDF；严格 HTTPS + DNS 公网检测。
+    allow_dynamic_oa_hosts: true
+  require_abstract_for_details: true
+  # OSF/ResearchGate 等资料留在清单，不占据正式研究重点解读位置。
+  exclude_non_articles_from_details: true
+  allow_preprints_for_details: false
+  # 从可信元数据补充摘要，限定每次预览最多查询六个缺摘要条目。
+  abstract_enrichment:
+    enabled: true
+    max_lookups_per_report: 6
+  # 仅表示兴趣匹配度，不代表研究质量。可为每个订阅单独启用。
+  ranking:
+    enabled: false
+  email_empty_digests: false
+  save_reports: true
+  ai:
+    # 真实 probe 显示 Flash-Lite 可返回短结果；优先选择它降低成本。
+    # preview-small 先验证 JSON；正式文摘按每批 2 篇生成，减少单请求负载。
+    # Gemini 免费层可能因服务过载仍返回 503，不能保证成功。
+    provider: gemini
+    model: gemini-3.5-flash-lite
+    batch_size: 2
+    # 每批成功后写入私有仓库，下次 preview/send 自动断点续传。
+    cache_enabled: true
+    # 在完成所有单篇摘要后单独生成跨论文综合；也使用断点缓存。
+    synthesis_enabled: true
+    # 不再尝试第二个 Gemini 型号；主模型失败后直接进入独立服务商备用线路。
+    alternate_models: []
+    # 仅在已配置 DEEPSEEK_API_KEY 且 Gemini 请求失败时调用，可能产生费用。
+    fallback:
+      enabled: true
+      provider: deepseek
+      model: deepseek-flash
+    language: zh-CN
+    style: methodological
+
+subscriptions: []

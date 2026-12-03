@@ -1,0 +1,15 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "research-digest-console-example",
+  "main": "src/worker.mjs",
+  "compatibility_date": "2026-11-21",
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+  "vars": {
+    "REPO_OWNER": "YOUR_GITHUB_ACCOUNT",
+    "REPO_NAME": "YOUR_PRIVATE_DATA_REPOSITORY"
+  }
+}

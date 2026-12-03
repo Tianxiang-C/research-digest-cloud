@@ -1,0 +1,17 @@
+.DS_Store
+.env
+.env.*
+!.env.example
+.venv/
+.pytest_cache/
+__pycache__/
+*.pyc
+.wrangler/
+console/.dev.vars*
+data/
+reports/
+.private-data/
+private-data/
+private-workdir/
+*.pem
+*.key

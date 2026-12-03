@@ -1,0 +1,382 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Research Digest · 订阅控制台</title>
+  <meta name="robots" content="noindex,nofollow">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" type="module"></script>
+</head>
+<body>
+  <header class="header">
+    <div class="brand">
+      <div class="logo">RD</div>
+      <div>
+        <div class="brand-title">Research Digest</div>
+        <div class="subhead">个人学术情报控制台 <span class="dot">·</span> v0.9.4</div>
+      </div>
+    </div>
+    <div class="right-head">
+      <span id="identity" class="identity">正在验证 GitHub 登录…</span>
+      <button id="logout" class="button tiny outlined" hidden>退出</button>
+    </div>
+  </header>
+  <main class="wrap">
+    <div id="notice" class="notice" role="status" aria-live="polite"></div>
+
+    <section id="welcome" class="welcome" hidden>
+      <span class="eyebrow">PRIVATE CONSOLE</span>
+      <h1>让文献订阅像日历一样容易管理。</h1>
+      <p>使用你自己的 GitHub 账户登录。只有经过授权的账号才能读取或修改私有仓库配置。</p>
+      <a class="button primary" href="/auth/login">使用 GitHub 账户登录</a>
+      <p class="subtle">本控制台不读取 API Key、邮箱授权码或论文私密内容。</p>
+    </section>
+
+    <section id="console" hidden>
+      <div class="intro">
+        <div>
+          <span class="eyebrow">SUBSCRIPTION STUDIO</span>
+          <h1>订阅管理</h1>
+          <p>管理研究主题、期刊和学者，统一设置日报与周报。保存后会在 GitHub 私有仓库中留下可回滚的记录。</p>
+        </div>
+        <div class="actions">
+          <button id="reload" class="button outlined">重新读取</button>
+          <button id="save" class="button primary">保存至 GitHub</button>
+        </div>
+      </div>
+
+      <div class="stats">
+        <div class="stat"><span>订阅总数</span><strong id="count-all">—</strong></div>
+        <div class="stat"><span>当前启用</span><strong id="count-enabled">—</strong></div>
+        <div class="stat"><span>仓库</span><strong id="repo">—</strong></div>
+        <div class="stat"><span>时区</span><strong id="zone">—</strong></div>
+        <div class="stat"><span>唯一待推送</span><strong id="pending-total">—</strong></div>
+        <div class="stat"><span>最久等待</span><strong id="pending-oldest">—</strong></div>
+        <div class="stat"><span>上次完成检索</span><strong id="last-scan">—</strong></div>
+        <div class="stat"><span>上次扫描 API 请求</span><strong id="api-requests">—</strong></div>
+        <div class="stat"><span>OpenAlex API Key</span><strong id="oa-key-status">—</strong></div>
+        <div class="stat"><span>OpenAlex 今日剩余额度</span><strong id="oa-budget">—</strong></div>
+        <div class="stat"><span>最近扫描状态</span><strong id="oa-scan-status">—</strong></div>
+      </div>
+
+      <section class="backlog-panel" aria-labelledby="backlog-heading">
+        <div class="backlog-heading">
+          <h2 id="backlog-heading">文献积压概览</h2>
+          <p id="backlog-explanation">尚未读取最近一次扫描结果。</p>
+        </div>
+        <div id="backlog-subscriptions" class="backlog-subscriptions"></div>
+        <p class="hint">按订阅分别统计，多个订阅可能命中同一篇论文，因此各订阅数量不能直接相加；状态仅在完成云端扫描或发送后更新。</p>
+      </section>
+
+      <div class="workspace">
+        <aside class="sidebar">
+          <div class="sidebar-title">
+            <span>订阅列表</span>
+            <button id="add" class="button tiny outlined" title="新建研究专题">+ 专题</button>
+            <button id="add-scholar-sub" class="button tiny outlined" title="创建可单独启停和设置规则的学者订阅">+ 独立学者</button>
+            <button id="add-journal-sub" class="button tiny outlined" title="创建可单独启停和设置规则的期刊订阅">+ 独立期刊</button>
+          </div>
+          <div id="subscription-list" class="subscription-list"></div>
+          <p class="aside-hint">默认建议：同类学者/期刊直接加入已有订阅；仅在需要单独启停或不同分析规则时新建独立订阅。</p>
+          <p id="sidebar-delivery-hint" class="aside-hint">暂停订阅不会删除历史文献。全局推送计划可在右侧统一设置。</p>
+        </aside>
+        <section class="editor">
+          <div id="empty" class="empty" hidden>请选择左侧的订阅，或创建一个新订阅。</div>
+          <form id="editor-form" autocomplete="off">
+            <div class="editor-top">
+              <div>
+                <span class="eyebrow">EDIT SUBSCRIPTION</span>
+                <h2 id="editor-title">订阅设置</h2>
+              </div>
+              <button id="remove" type="button" class="button tiny danger">删除订阅</button>
+            </div>
+
+            <div class="field-row">
+              <label class="field" for="name">
+                <span>订阅名称</span>
+                <input id="name" maxlength="100" required placeholder="如：核心期刊周报">
+              </label>
+              <label class="field" for="sub-id">
+                <span>订阅 ID <small>（创建后不宜修改）</small></span>
+                <input id="sub-id" maxlength="64" pattern="[a-z][a-z0-9-]{1,63}" required>
+              </label>
+            </div>
+            <label class="toggle">
+              <input id="enabled" type="checkbox">
+              <span><b>启用这个订阅</b><small>关闭后不会参与自动扫描或推送</small></span>
+            </label>
+
+            <div id="subscription-overlaps" class="overlap-panel" role="status" aria-live="polite" hidden></div>
+            <h3 id="source-mode-heading">检索范围</h3>
+            <fieldset class="modes" id="mode-choices">
+              <legend>选择模式</legend>
+              <label><input type="radio" name="mode" value="query"> <span><b>研究主题</b><small>全库关键词检索</small></span></label>
+              <label><input type="radio" name="mode" value="journal"> <span><b>指定期刊全部新论文</b><small>不额外使用关键词过滤</small></span></label>
+              <label><input type="radio" name="mode" value="both"> <span><b>期刊 + 主题</b><small>只看指定期刊中的关键词匹配</small></span></label>
+              <label><input type="radio" name="mode" value="scholar"> <span><b>追踪学者</b><small>新论文、被引计数增长</small></span></label>
+              <label><input type="radio" name="mode" value="multi"> <span><b>多来源研究专题</b><small>关键词、期刊、学者取并集后去重</small></span></label>
+            </fieldset>
+            <div id="query-wrap">
+              <label class="field" for="query">
+                <span>OpenAlex 检索式</span>
+                <textarea id="query" rows="4" maxlength="1500" placeholder='("body image" OR "eating disorder") AND "longitudinal"'></textarea>
+              </label>
+              <p class="hint">支持 AND / OR / NOT、引号与括号；保存前会检查是否为空。</p>
+            </div>
+            <div id="journals-wrap" hidden>
+              <div class="section-line">
+                <div><b>期刊列表</b><small>请使用期刊真实的 ISSN，避免同名刊物混淆</small></div>
+                <button id="add-journal" type="button" class="button tiny outlined">+ 加入当前订阅</button>
+              </div>
+              <div id="journals"></div>
+              <p class="hint">加入当前订阅：多本期刊共用启停状态和 AI 解读规则；新建独立期刊订阅：可单独管理。订阅内与其他订阅中的重复 ISSN 会提示，但不会擅自删除。</p>
+              <p class="hint">期刊订阅结合 OpenAlex、Crossref、Europe PMC 和 PubMed DOI 核验，按 DOI 去重。旧文最近被重新索引不算新论文；只有未来期次日期、没有可核实首发日期的 DOI 也不会被直接当作本周新论文。来源超过安全上限时会明确报错。</p>
+              <div class="preview-bar">
+                <label for="preview-issn">查看期刊近期论文样本</label>
+                <select id="preview-issn" aria-label="选择需要试检的期刊"></select>
+                <select id="preview-days" aria-label="试检日期范围">
+                  <option value="7">最近 7 天</option>
+                  <option value="30">最近 30 天</option>
+                </select>
+                <button id="preview-journal" type="button" class="button outlined">多来源试检</button>
+              </div>
+              <div id="preview-results" class="preview-results" role="status" aria-live="polite"></div>
+              <p class="hint">试检按“近期发表／新 DOI 待核实／已排除的历史索引更新”分类。Crossref 的 DOI 登记或索引更新≠首次在线发表；未来期次月份≠实际首发日期。显示可得作者、机构和可展开的英文摘要；PubMed 按 DOI 补充在线发表日期核验。各来源查询仅抽样，不能证明期刊全部新论文已收齐。不保存、不调用 AI、不发送邮件。</p>
+            </div>
+
+            <div id="scholars-wrap" hidden>
+              <div class="section-line">
+                <div><b>追踪学者（OpenAlex Author ID）</b><small>用学者的唯一 ID 防止同名混淆，最多 10 位</small></div>
+                <button id="add-scholar" type="button" class="button tiny outlined">+ 加入当前订阅</button>
+              </div>
+              <div id="scholars"></div>
+              <p class="hint">加入当前订阅（推荐）：多位学者共用启停状态、引用追踪与 AI 解读要求；新建独立订阅：可以单独暂停或采用不同规则。无论哪种方式，启用双层推送后都遵循同一个全局日报和周报时间。</p>
+              <label class="toggle">
+                <input id="track-citations" type="checkbox" checked>
+                <span><b>同时追踪被引计数增长</b><small>首次扫描建立基线，之后发现论文被引次数增加时提醒</small></span>
+              </label>
+              <label class="toggle">
+                <input id="track-citing-papers" type="checkbox">
+                <span><b>进一步识别具体施引论文</b><small>第一次 scan 记录已有引用关系，之后提供新发现施引论文的标题、DOI、发表日期、被引作品；会额外调用 OpenAlex</small></span>
+              </label>
+              <p class="hint">OpenAlex Author ID 形如 A5023888391。具体施引论文追踪默认仅选最多 3 篇、引用关系不超过 100 条的作品，以控制免费 API 负载。数据库中“首次发现”不等于施引论文最近发表；高引用论文超出上限时仍报告被引次数变化，不声称施引清单完整。</p>
+            </div>
+            <div id="classification-wrap" hidden>
+              <div class="scholar-classification">
+                <h4>研究专题关联与自动标签（仅分类，不过滤）</h4>
+                <p class="hint">独立学者与独立期刊均追踪完整新论文，不因为专题标签过滤。关联已有研究专题后，只有当该论文也被该专题检索命中时才会标注；没有命中仍保留在文摘中。</p>
+                <div id="scholar-topic-links" class="scholar-topic-links"></div>
+                <label class="field" for="scholar-topic-rules">
+                  <span>自定义标签规则（可选）</span>
+                  <textarea id="scholar-topic-rules" rows="4" placeholder="身体意象 | body image, body dissatisfaction, body appreciation
+心理测量 | psychometric, measurement invariance"></textarea>
+                </label>
+                <p class="hint">每行格式为「标签名 | 英文或中文词组1, 词组2」。论文标题或公开摘要包含任一完整词组时添加对应标签；可同时命中多个标签。没有匹配的论文显示“其他研究／未分类”。这是透明的关键词分类，不代表 AI 已判断论文内容。</p>
+              </div>
+            </div>
+
+            <div id="sources-wrap" hidden>
+              <div class="section-line">
+                <div>
+                  <b>专题内检索来源</b>
+                  <small>每个来源独立检索，结果取并集；同一论文只展示一次</small>
+                </div>
+                <button id="add-source" type="button" class="button tiny outlined">+ 添加来源</button>
+              </div>
+              <div id="sources"></div>
+              <p class="hint">关键词来源进行全库检索；期刊来源可以只按 ISSN 追踪，或额外增加主题检索式；学者来源按 OpenAlex Author ID 检索，可选仅检索其符合主题的**新发论文**，但引用变化不受主题过滤。每个来源可以单独暂停。</p>
+              <p class="hint">同一专题可增加关键词、期刊或学者来源；与已建独立订阅重复时会提示但不强制删除。完整期刊和「期刊＋关键词」交集是不同的检索范围。</p>
+              <p class="hint">同一研究专题共享推送时间、AI 指令和去重状态。把旧订阅切换为“多来源研究专题”时，旧检索条件会自动变成第一个来源，原订阅 ID 不变。</p>
+            </div>
+
+            <div id="individual-delivery-options">
+              <h3>原有订阅的独立推送计划</h3>
+            <div class="field-row three">
+              <label class="field" for="frequency">
+                <span>频率</span>
+                <select id="frequency">
+                  <option value="daily">每天</option>
+                  <option value="weekly">每周</option>
+                  <option value="monthly">每月</option>
+                </select>
+              </label>
+              <fieldset class="field" id="weekday-wrap">
+                <legend>每周推送日（可多选）</legend>
+                <div class="weekday-choices">
+                  <label><input type="checkbox" value="monday"> 周一</label>
+                  <label><input type="checkbox" value="tuesday"> 周二</label>
+                  <label><input type="checkbox" value="wednesday"> 周三</label>
+                  <label><input type="checkbox" value="thursday"> 周四</label>
+                  <label><input type="checkbox" value="friday"> 周五</label>
+                  <label><input type="checkbox" value="saturday"> 周六</label>
+                  <label><input type="checkbox" value="sunday"> 周日</label>
+                </div>
+              </fieldset>
+              <label class="field" for="month-day" id="month-wrap" hidden>
+                <span>每月日期（1–28）</span>
+                <input type="number" id="month-day" value="1" min="1" max="28">
+              </label>
+              <label class="field" for="time">
+                <span>推送时间</span>
+                <input type="time" id="time" value="09:15" required>
+              </label>
+            </div>
+            <p class="hint">仅在“原有订阅周期 → 每个订阅单独设置”模式下生效。保留此设置可随时恢复，不会因切换全局或双层推送而删除。</p>
+            </div>
+
+            <h3>独立于推送计划的检索设置</h3>
+            <label class="field" for="scan-interval">
+              <span>全局新文献检索间隔</span>
+              <select id="scan-interval">
+                <option value="24">每天一次（推荐）</option>
+                <option value="12">每 12 小时</option>
+                <option value="6">每 6 小时</option>
+                <option value="3">每 3 小时</option>
+                <option value="1">每小时（谨慎使用）</option>
+              </select>
+            </label>
+            <p class="hint">GitHub Actions 每小时第 17、47 分钟检查，满足检索间隔时才请求数据库；不影响邮件计划。检索过于频繁会消耗更多数据库 API 配额。手动 scan 可以随时强制重新检索。</p>
+
+            <h3>推送策略（v0.9.1）</h3>
+            <label class="field" for="delivery-strategy">
+              <span>当前运行的邮件模式</span>
+              <select id="delivery-strategy">
+                <option value="legacy">原有订阅周期（当前默认，保持不变）</option>
+                <option value="dual">每日新论文简报＋每周 AI 深度综述（可手动启用）</option>
+              </select>
+            </label>
+            <p class="hint">启用双层模式后，所有订阅共享下面两项全局日程，原有的逐订阅日程将关闭并隐藏。旧日程和历史记录依然保留，切回旧模式即可恢复。</p>
+            <div id="dual-delivery-options" class="source-card" hidden>
+              <h4>每日新论文简报（支持 AI 中文快读）</h4>
+              <div class="field-row">
+                <label class="field" for="dual-daily-time">
+                  <span>每天发出时间</span>
+                  <input type="time" id="dual-daily-time" value="09:15">
+                </label>
+                <label class="field" for="dual-daily-limit">
+                  <span>每日简报最多条数（1–200）</span>
+                  <input type="number" id="dual-daily-limit" min="1" max="200" value="30">
+                </label>
+              </div>
+              <p class="hint">日报默认为最多 30 条论文，并对符合条件的期刊论文提供简短 AI 解读；模型不可用时仍保留书目信息和公开摘要节选。每日 AI 上限与批次由仓库配置控制。</p>
+              <h4>每周深度综述（所有专题合计最多 8 篇）</h4>
+              <div class="field-row">
+                <label class="field" for="dual-weekday">
+                  <span>每周发送日</span>
+                  <select id="dual-weekday">
+                    <option value="monday">周一</option><option value="tuesday">周二</option>
+                    <option value="wednesday">周三</option><option value="thursday">周四</option>
+                    <option value="friday">周五</option><option value="saturday">周六</option>
+                    <option value="sunday">周日</option>
+                  </select>
+                </label>
+                <label class="field" for="dual-weekly-time">
+                  <span>周报发送时间</span>
+                  <input type="time" id="dual-weekly-time" value="10:15">
+                </label>
+              </div>
+              <div class="field-row">
+                <label class="field" for="dual-weekly-limit">
+                  <span>每周 AI 重点篇数（1–8）</span>
+                  <input type="number" id="dual-weekly-limit" min="1" max="8" value="8">
+                </label>
+                <label class="field" for="dual-brief-chars">
+                  <span>日报公开摘要节选（字符）</span>
+                  <input type="number" id="dual-brief-chars" min="0" max="500" value="120">
+                </label>
+              </div>
+              <p class="hint">只有成功送出日报的新论文才有资格进入当周 AI 综述；日报通知与周报解读分别记录，不会互相去重掉。无新内容时不发送空邮件。切换前可在 GitHub Actions 使用 preview-daily／preview-weekly 检查，不会发邮件。</p>
+              <p id="dual-last-delivery" class="hint">启用双层推送后将显示最近两种邮件的成功记录。</p>
+            </div>
+
+            <div id="legacy-delivery-options">
+            <h3>原有邮件发送方式</h3>
+            <label class="field" for="legacy-schedule-mode">
+              <span>所有订阅的推送日程</span>
+              <select id="legacy-schedule-mode">
+                <option value="per_subscription">每个订阅单独设置</option>
+                <option value="global">全局统一设置（所有订阅同一日程）</option>
+              </select>
+            </label>
+            <div id="legacy-global-controls" hidden>
+              <div class="field-row three">
+                <label class="field" for="legacy-global-frequency">
+                  <span>全局推送频率</span>
+                  <select id="legacy-global-frequency">
+                    <option value="daily">每天</option>
+                    <option value="weekly">每周</option>
+                    <option value="monthly">每月</option>
+                  </select>
+                </label>
+                <fieldset class="field" id="legacy-global-weekdays">
+                  <legend>全局推送星期（可多选）</legend>
+                  <div class="weekday-choices">
+                    <label><input type="checkbox" value="monday"> 周一</label>
+                    <label><input type="checkbox" value="tuesday"> 周二</label>
+                    <label><input type="checkbox" value="wednesday"> 周三</label>
+                    <label><input type="checkbox" value="thursday"> 周四</label>
+                    <label><input type="checkbox" value="friday"> 周五</label>
+                    <label><input type="checkbox" value="saturday"> 周六</label>
+                    <label><input type="checkbox" value="sunday"> 周日</label>
+                  </div>
+                </fieldset>
+                <label class="field" for="legacy-global-month-day" id="legacy-global-month-wrap" hidden>
+                  <span>全局每月日期（1–28）</span>
+                  <input id="legacy-global-month-day" type="number" min="1" max="28" value="1">
+                </label>
+                <label class="field" for="legacy-global-time">
+                  <span>全局推送时间</span>
+                  <input id="legacy-global-time" type="time" value="09:15">
+                </label>
+              </div>
+              <p class="hint">全局日程直接决定所有启用订阅何时参与邮件，无须逐个修改订阅。此前保存的各订阅计划不会被覆盖；选择“每个订阅单独设置”即可恢复。</p>
+            </div>
+            <div class="field-row">
+              <label class="field" for="email-mode">
+                <span>多订阅邮件汇总</span>
+                <select id="email-mode">
+                  <option value="per_subscription">按订阅计划发送（现有模式）</option>
+                  <option value="daily_bundle">每天固定时段合并为最多一封</option>
+                </select>
+              </label>
+              <label class="field" for="email-bundle-time">
+                <span>每日汇总时间（当前时区）</span>
+                <input id="email-bundle-time" type="time" value="09:15">
+              </label>
+            </div>
+            <p class="hint">“每天合并”只合并当天按全局或独立计划到期的订阅，不会强制每天推送。正常自动任务防止重复发送；手动 send 不受此限制。</p>
+            </div>
+
+            <h3>中文解读偏好</h3>
+            <label class="field" for="instructions">
+              <span>给 AI 的补充说明</span>
+              <textarea id="instructions" rows="3" maxlength="1600" placeholder="优先说明样本、研究设计、统计方法和主要发现。"></textarea>
+            </label>
+            <div class="divider"></div>
+            <label class="field" for="detail-count">
+              <span>每期重点解读篇数 <small>（所有订阅共用）</small></span>
+              <input id="detail-count" type="number" min="1" max="20" value="8">
+            </label>
+            <p class="hint">这里的数量是同一封邮件中所有订阅合计的上限，程序会轮流分配给不同订阅；其余论文仍列在书目清单。</p>
+            <label class="field" for="max-records">
+              <span>单封邮件论文总数上限（5–200 篇）</span>
+              <input id="max-records" type="number" min="5" max="200" value="60">
+            </label>
+            <p class="hint">每封邮件最多显示设定条数；其中最多 8 篇由 AI 详细解读，其他条目仅展示来源元数据与公开摘要节选。超出上限的文献仍保留待推送，不会自动额外发送邮件。</p>
+            <label class="field" for="brief-chars">
+              <span>其余论文公开摘要节选长度 <small>（0–500 字符；不调用 AI）</small></span>
+              <input id="brief-chars" type="number" min="0" max="500" value="200">
+            </label>
+            <p class="hint">0 表示仅显示 APA 7 引用、题名和 DOI。其余长度仅截取数据库提供的原文摘要，不生成或猜测研究结论。</p>
+          </form>
+        </section>
+      </div>
+      <footer>
+        <span id="dirty">尚未修改</span>
+        <span>所有保存操作均使用 GitHub 文件 SHA 乐观锁，避免覆盖别人刚更新的配置。</span>
+      </footer>
+    </section>
+  </main>
+</body>
+</html>

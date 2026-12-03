@@ -2,13 +2,13 @@
 
 个人学术文摘系统的安全源码仓库。支持 OpenAlex 检索、跨出版社 OA 正文、Gemini/DeepSeek 解读、日报/周报及 Cloudflare 管理界面源码。
 
-> **迁移阶段：本仓库已公开，生产定时推送尚未切换。旧数据仓库始终保持 Private。**
+> **2026-12-03：新公开仓库已启用生产调度，旧私人仓库工作流已停用（用户 CLI 确认）；首次正式投递待验收。旧数据仓库始终保持 Private。**
 
 ## 两个仓库的职责
 
 | 仓库 | 内容 | 可见性 |
 | --- | --- | --- |
-| `Tianxiang-C/research-digest-cloud` | 脱敏源码、单元测试、只读公开 CI、受控生产工作流 | Public（生产切换待验收） |
+| `Tianxiang-C/research-digest-cloud` | 脱敏源码、单元测试、只读公开 CI、受控生产工作流 | Public（生产已切换，首次正式投递待验收） |
 | `Tianxiang-C/research-digest` | 真实订阅、已发送记录、历史报告、AI 缓存及控制台写入目标 | **始终 Private** |
 
 本仓库的 `config/subscriptions.yaml` 只有空的 `subscriptions: []`，不能在这里保存实际个人订阅。没有继承旧仓库的 Git 历史，也没有复制 `data/` 和 `reports/`。

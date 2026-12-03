@@ -1,0 +1,82 @@
+name: Research Digest Failure Alert (isolated private state)
+
+on:
+  workflow_run:
+    workflows: ["Personal Academic Digest (isolated public runner)"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Read-only diagnosis (never sends mail)"
+        type: choice
+        required: true
+        default: diagnose
+        options: [diagnose]
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: research-digest-public-failure-alert
+  cancel-in-progress: false
+
+jobs:
+  alert:
+    # Do not execute private data/SMTP code after arbitrary PRs or
+    # workflow events. Production must first be explicitly enabled.
+    if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (vars.DIGEST_PRODUCTION_ENABLED == 'true' && github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.event == 'schedule' && github.event.workflow_run.head_branch == github.event.repository.default_branch)) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: public-src
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        id: private_checkout
+        with:
+          repository: ${{ github.repository_owner }}/research-digest
+          token: ${{ secrets.DIGEST_PRIVATE_REPO_TOKEN }}
+          path: private-data
+          fetch-depth: 1
+          persist-credentials: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install minimal Python configuration library
+        run: python -m pip install "PyYAML>=6.0,<7"
+      - name: Evaluate trusted scheduled failures without logging private state
+        working-directory: public-src
+        env:
+          DIGEST_DATA_ROOT: ${{ github.workspace }}/private-data
+          ALERT_MODE: ${{ github.event_name == 'workflow_dispatch' && 'diagnose' || 'auto' }}
+          TRIGGERED_RUN_ID: ${{ github.event.workflow_run.id }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          EMAIL_FROM: ${{ secrets.EMAIL_FROM }}
+          EMAIL_TO: ${{ secrets.EMAIL_TO }}
+        run: |
+          python -m digest.failure_alert --mode "$ALERT_MODE" > "$RUNNER_TEMP/digest-alert.log" 2>&1 || {
+            echo "Failure watchdog did not complete; private diagnostic details are withheld."
+            exit 1
+          }
+          echo "Failure watchdog evaluated without publishing private details."
+      - name: Persist private alert cooldown state only
+        if: ${{ success() && steps.private_checkout.outcome == 'success' }}
+        working-directory: private-data
+        run: |
+          if [ -f data/failure_alert_state.json ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add -- data/failure_alert_state.json
+            if ! git diff --cached --quiet; then
+              git -c commit.gpgsign=false commit --quiet -m "chore: update private alert cooldown"
+              git pull --rebase --quiet
+              git push --quiet
+            fi
+          fi

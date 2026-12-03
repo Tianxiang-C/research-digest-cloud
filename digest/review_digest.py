@@ -28,6 +28,7 @@ def as_article(paper: dict) -> dict:
     p = dict(paper)
     if p.get("record_type") == "citing_work":
         p.pop("record_type", None)
+        p["publication_date"] = p.get("citing_paper_publication_date") or ""
         if p.get("source_type") == "citing_work":
             # Old scholar records replaced the source type with the alert type.
             p["source_type"] = p.get("citing_source_type") or ""

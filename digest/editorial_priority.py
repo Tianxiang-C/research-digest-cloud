@@ -104,8 +104,11 @@ def score(paper: dict, settings: dict, tracked: set[str], metrics: dict) -> floa
     matched = [quartiles.get(str(i or "").upper()) for i in issns]
     verified = [x for x in matched if isinstance(x, dict)
                 and type(x.get("quartile")) is int and 1 <= x["quartile"] <= 4
-                and x.get("system") == opts.get("quartile_system")
-                and x.get("year") == opts.get("quartile_year")
+                and isinstance(opts.get("quartile_system"), str)
+                and bool(opts["quartile_system"].strip())
+                and type(opts.get("quartile_year")) is int
+                and x.get("system") == opts["quartile_system"]
+                and x.get("year") == opts["quartile_year"]
                 and x.get("category") and x.get("source")]
     # Never infer a category/edition; conflicting categories are not pooled.
     q = verified[0]["quartile"] if len({v["quartile"] for v in verified}) == 1 else None

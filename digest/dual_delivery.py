@@ -286,7 +286,9 @@ def render_daily(chosen: dict[str, list[dict]], subs: list[dict],
             candidates = [x["paper"] for x in items if publication_kind(x["paper"]) == "journal_article"]
             candidates = candidates[:int(opts.get("daily_ai_max_records", 30))]
             if candidates:
-                result = summarize_daily({"name": "本期跨订阅学术综述"}, candidates, cfg,
+                instructions = "\n".join(str(s.get("custom_instructions") or "") for s in subs)[:2500]
+                result = summarize_daily({"name": "本期跨订阅学术综述",
+                                          "custom_instructions": instructions}, candidates, cfg,
                                          batch_size=int(opts.get("daily_ai_batch_size", 8)))
                 notes = {a["key"]: a for a in result.get("papers", [])}
                 for _, papers, analysis in sections:

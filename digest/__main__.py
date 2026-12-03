@@ -337,7 +337,8 @@ def create_reports(cfg: dict, state: dict, subs: list[dict], now: datetime,
         else:
             analysis = summarize(sub, detail_papers, cfg)
             if (len(detail_papers) >= 2 and cfg["settings"].get("ai", {}).get("synthesis_enabled", False)
-                    and not (settings.get("dual_delivery") or {}).get("review_style")):
+                    and not (title_prefix == "个人学术每周深度综述"
+                             and (settings.get("dual_delivery") or {}).get("review_style") is True)):
                 analysis = synthesize(sub, detail_papers, analysis, cfg)
         # Unselected DOI records are *not* marked as delivered.
         waiting = [r for r in pending(state, sid)

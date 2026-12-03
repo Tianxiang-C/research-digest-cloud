@@ -98,6 +98,9 @@ def summarize(sub: dict, papers: list[dict], cfg: dict) -> dict:
     from .llm import LOG
 
     from .fulltext import prepare_ai_inputs
+    if (cfg.get("settings", {}).get("dual_delivery") or {}).get("review_style") is True:
+        from .review_digest import as_article
+        papers = [as_article(p) for p in papers]
     papers = prepare_ai_inputs(papers, cfg, kind="weekly")
     payload = [{"key": p["key"], "title": p["title"], "year": p.get("year"),
                 "journal": p.get("journal"), "abstract": p.get("abstract", ""),

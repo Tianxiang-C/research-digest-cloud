@@ -248,6 +248,7 @@ def _citing_updates(http, author_id: str, scholar_name: str, settings: dict,
                 article.update({
                     "key": f"citing:{target_id}:{citing_id}",
                     "record_type": "citing_work",
+                    "citing_source_type": article.get("source_type") or "",
                     "source_type": "citing_work",
                     "citation_scholar": scholar_name,
                     "citation_author_id": author_id,

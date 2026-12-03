@@ -145,5 +145,10 @@
 ## 21. 编辑综述源码合并及独立试读入口（2026-12-03）
 
 - 用户同意合并已测试的新功能，正式格式暂不开启。新增 `preview-editorial` 模式（功能提交 `bfde5819d277e345cb8f6b11342690551b50c3c9`），仅在该次无邮件运行的内存配置启用综述、日报 AI 和编辑优先级，强制保存私人预览报告，不修改 YAML、投递回执、激活状态或生产开关；无待通知记录时取至多 5 篇历史已通知样本试读。
-- [PR CI 47130054257](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/47130054257) completed/success：Python 259 passed（5 warnings），Node 46 passed/0 failed，源码安全检查通过。PR #1 已合并，main merge commit `3a8cf474562a61e6bb0e03b4c7ec689ba1895848`。合并后 CI 尚未验收。
+- [PR CI 47130054257](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/47130054257) completed/success：Python 259 passed（5 warnings），Node 46 passed/0 failed，源码安全检查通过。PR #1 已合并，main merge commit `3a8cf474562a61e6bb0e03b4c7ec689ba1895848`。合并后 CI 47130220582 已通过（Python 259 passed，Node 46 passed，安全检查通过）。
 - 下一步由用户手动触发 `gh workflow run digest.yml -R Tianxiang-C/research-digest-cloud --ref main -f mode=preview-editorial`，核对真实私人报告、正文引文、来源和排序指标覆盖。未实际执行真实 AI 试读；正式分区数据、历史作者/期刊 ID 覆盖、控制台设置及首次迁移正式投递仍待验收。保留现行生产调度和默认旧格式，不修改 Secrets 或 Cloudflare。
+
+## 22. 合并后 CI 及首次真实试读（2026-12-03）
+
+- [main CI 47130220582](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/47130220582) completed/success：305 项测试通过（Python 259，Node 46），5 项原有 Python 警告；公开源码安全检查通过。
+- 用户已触发 [preview-editorial 47130576836](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/47130576836)，源码 `b3dc8a82ecf605ef72d0228c8eb80ba59b632721`。首次核查时授权、依赖安装和私人数据 checkout 成功，文摘执行中，尚未确认报告写回或 AI 综合结果。不改变正式格式及生产设置。

@@ -45,7 +45,7 @@
 
 1. 已完成：10 项 Secrets 名称核对及 `preview-daily` 验收。
 2. 已完成：`preview-daily-ai` 运行及私人报告/AI 缓存验收。SMTP 实际发送、模型主备分别验证、生产开关及旧调度状态仍待核实。
-3. 完整扫描新仓库文件和 Git 历史，审查公开日志及工作流权限，配置可信 main 的保护机制；发现问题先修复并验收。
+3. 已完成初步审计、30 个提交的 Gitleaks 扫描及安全加固 CI；下一步复验加固后的无邮件预览、更新本地全历史扫描并检查 Actions 策略、生产开关及可信 main 保护。
 4. 经用户确认后公开新仓库，按迁移清单停用旧生产调度和多余 CI，再启用新生产调度；核对实际邮件、旧仓库状态及去重，必要时按清单回滚。
 5. 迁移验收后恢复常规功能开发，按用户优先级确定后续迭代，不预先承诺未确认功能。
 
@@ -89,5 +89,10 @@
 
 - 用户在 Mac 新克隆源码仓库，使用 Gitleaks 8.30.1 执行 `gitleaks git --redact`：30 commits scanned，约 783 KB，no leaks found。扫描时基线为 `0655ad987e21cb73bebc2b827784c90932757509`；之后的变更仍需复核。
 - 本轮将三个工作流的官方 Actions 固定到当前已核对的完整提交 SHA，特权运行不使用 pip 缓存，先安装依赖再 checkout 私人仓库；私人 checkout 明确限定 main。
-- 新增受限的私人 Git 持久化脚本，严格限制暂存路径、拒绝已有暂存变更、隐藏 Git 命令 stdout/stderr 并保留失败退出状态。新增回归测试；本轮修改尚未通过 CI 和真实预览复验。
+- 新增受限的私人 Git 持久化脚本，严格限制暂存路径、拒绝已有暂存变更、隐藏 Git 命令 stdout/stderr 并保留失败退出状态。新增回归测试；CI 已通过（见第 13 节），真实预览复验待执行。
 - 仍需验证新 CI、无邮件预览、最终全历史扫描、Actions 策略/分支保护、SMTP 真实发送及生产切换。不扩大凭据权限，不更改可见性，不停止旧生产。
+
+## 13. 安全加固 CI 验收（2026-12-03）
+
+- 安全加固提交 `309734497f8d6a1676dd519c922d68e8bec5454d` 的 [CI run 47115966486](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/47115966486) 已核实 completed/success。公开源码安全检查通过；Python 250 passed（5 warnings，未逐条评估），Node 46 passed / 0 failed；各执行步骤均 success。
+- 下一步：用户在本地更新新仓库，再运行 Gitleaks 脱敏扫描，并在确认 `DIGEST_PRODUCTION_ENABLED` 不为 true 后执行一次 `preview-daily`，复验新持久化脚本、跨仓库写入及日志。旧生产保持不变；公开与生产切换仍需确认，SMTP 实际发送、仓库权限和分支保护待验收。

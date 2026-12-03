@@ -17,7 +17,9 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo
 
-ALERT_STATE = Path(__file__).resolve().parents[1] / "data" / "failure_alert_state.json"
+from .settings import DATA_ROOT
+
+ALERT_STATE = DATA_ROOT / "data" / "failure_alert_state.json"
 WORKFLOW_PATH = "digest.yml"
 THRESHOLD = 2
 COOLDOWN = timedelta(hours=24)

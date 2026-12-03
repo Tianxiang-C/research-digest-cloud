@@ -307,3 +307,89 @@ def test_title_only_editorial_does_not_call_ai(monkeypatch):
     result=daily_ai.summarize_daily({"name":"Test"},[{"key":"x","title":"Unknown"}],cfg)
     assert result["papers"][0]["evidence_level"]=="标题级"
     assert cfg["_daily_ai_diagnostics"]["attempts"]==0
+
+
+def test_compact_review_limit_preserves_pending_and_old_layout(monkeypatch):
+    from digest import dual_delivery as dual
+    papers=[record("p"+str(i)) for i in range(25)]
+    events=[record("e"+str(i)) for i in range(4)]
+    for r in events:
+        r["paper"]["record_type"]="citation_growth"
+    monkeypatch.setattr(dual,"pending",lambda *a:papers+events)
+    subs=[{"id":"a"}]
+    settings={"dual_delivery":{"review_style":True,"citation_growth_max_records":2}}
+    diagnostics={}
+    selected=dual.select_daily({},subs,30,settings,diagnostics=diagnostics)["a"]
+    assert len(selected)==17 and diagnostics["selected_papers"]==15
+    assert diagnostics["paper_cap"]==15
+    assert len(papers)==25 and len(events)==4
+    assert len(dual.select_daily({},subs,30,{})["a"])==29
+
+
+def test_review_priority_prefers_topic_to_method_only_and_reserves_oldest():
+    topic=record("topic",date="2026-01-01")
+    topic["paper"].update(title="Body image and disordered eating in adolescence",
+                          abstract="Body image and eating disorders in adolescents.",
+                          source_type="journal", journal="Example Journal")
+    method=record("method",date="2026-01-02")
+    method["paper"].update(title="Cross-lagged panel analysis of hotel loyalty",
+                           abstract="Longitudinal panel study of hotel loyalty.",
+                           source_type="journal", journal="Example Journal",
+                           openalex_source_id="S123",openalex_author_ids=["A123"])
+    old=record("old",date="2020-01-01")
+    other=record("other",date="2025-01-01")
+    settings={"dual_delivery":{"review_style":True},"editorial_priority":{"enabled":True}}
+    sub={"id":"s"}
+    result=priority.reorder([old,method,topic,other],settings,[sub],
+                            {"S123":{"2yr_mean_citedness":10},"A123":{"h_index":80}},sub=sub)
+    assert result[0] is topic
+    assert old in result[:4]
+
+
+def test_compact_group_limit():
+    items=[{"ref":f"R{i}"} for i in range(1,10)]
+    with pytest.raises(ValueError):
+        review.validate_groups(json.dumps({"groups":[["R1","R2"],["R3","R4"],["R5","R6"],["R7","R8"],["R9"]]}),items)
+
+
+def test_polish_failure_keeps_verified_groups(monkeypatch):
+    items=[{"ref":f"R{i}","paper":{"key":str(i),"title":"Topic"},
+            "note":{"summary":"研究关注身体意象","evidence_level":"摘要级"},
+            "contexts":[]} for i in range(1,10)]
+    def fake(system,prompt,cfg,**kwargs):
+        if system==review.GROUP_SYSTEM:
+            return kwargs["validate"](json.dumps({"groups":[["R1","R2","R3","R4"],["R5","R6","R7","R8","R9"]]}))
+        if prompt.startswith("将已核验"):
+            raise RuntimeError("synthetic failure")
+        refs=[x["ref"] for x in json.loads(prompt.split("\n",1)[1])]
+        return kwargs["validate"](json.dumps({"paragraphs":[{"sentences":[
+            {"text":"研究关注身体意象相关问题","refs":refs[i:i+4]}
+            for i in range(0,len(refs),4)]}]}))
+    monkeypatch.setattr(review,"generate",fake)
+    cfg={}
+    rows,ok=review.synthesize_issue(items,cfg,use_ai=True)
+    assert ok and cfg["_review_diagnostics"]["polish"]=="retained_verified_groups"
+    assert {r for row in rows for r in row["refs"]}=={x["ref"] for x in items}
+
+
+def test_polish_accepts_shorter_complete_rewrite(monkeypatch):
+    items=[{"ref":f"R{i}","paper":{"key":str(i),"title":"Topic"},
+            "note":{"summary":"研究关注身体意象","evidence_level":"摘要级"},
+            "contexts":[]} for i in range(1,10)]
+    def fake(system,prompt,cfg,**kwargs):
+        if system==review.GROUP_SYSTEM:
+            return kwargs["validate"](json.dumps({"groups":[["R1","R2","R3","R4"],["R5","R6","R7","R8","R9"]]}))
+        if prompt.startswith("将已核验"):
+            refs=[x["ref"] for x in items]
+            return kwargs["validate"](json.dumps({"paragraphs":[{"sentences":[
+                {"text":"研究关注身体意象问题","refs":refs[i:i+4]}
+                for i in range(0,len(refs),4)]}]}))
+        refs=[x["ref"] for x in json.loads(prompt.split("\n",1)[1])]
+        return kwargs["validate"](json.dumps({"paragraphs":[{"sentences":[
+            {"text":"相关研究共同关注身体意象方面的问题","refs":refs[i:i+4]}
+            for i in range(0,len(refs),4)]}]}))
+    monkeypatch.setattr(review,"generate",fake)
+    cfg={}
+    rows,ok=review.synthesize_issue(items,cfg,use_ai=True)
+    assert ok and cfg["_review_diagnostics"]["polish"]=="accepted"
+    assert len({row["paragraph"] for row in rows})==1

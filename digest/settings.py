@@ -9,9 +9,13 @@ from zoneinfo import ZoneInfo
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
-CONFIG = ROOT / "config" / "subscriptions.yaml"
-STATE = ROOT / "data" / "state.json"
-REPORTS = ROOT / "reports"
+# The public source checkout must never hold production subscriptions or
+# receipts. When provided, DIGEST_DATA_ROOT names a separate, private
+# Git checkout. In ordinary local development this defaults to ROOT.
+DATA_ROOT = Path(os.getenv("DIGEST_DATA_ROOT") or ROOT).expanduser().resolve()
+CONFIG = DATA_ROOT / "config" / "subscriptions.yaml"
+STATE = DATA_ROOT / "data" / "state.json"
+REPORTS = DATA_ROOT / "reports"
 
 
 # PyYAML's YAML 1.1 resolver interprets unquoted `10:15` as a base-60

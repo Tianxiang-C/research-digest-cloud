@@ -35,6 +35,7 @@ def options(settings: dict) -> dict:
     base = {
         "daily_time": "09:15",
         "daily_max_records": 30,
+        "review_daily_max_papers": 15,
         "citation_growth_max_records": 20,
         "weekly_weekday": "sunday",
         "weekly_time": "10:15",
@@ -127,7 +128,12 @@ def select_daily(state: dict, subs: list[dict], cap: int,
             if not advanced:
                 break
 
+    if review:
+        cap = min(cap, int(options(settings or {})["review_daily_max_papers"]))
     allocate(queues, cap)
+    if diagnostics is not None and review:
+        diagnostics["selected_papers"] = len(seen)
+        diagnostics["paper_cap"] = cap
     if review:
         allocate(events, int(options(settings or {})["citation_growth_max_records"]))
     return chosen

@@ -248,6 +248,7 @@ def load_config(path: Path = CONFIG) -> dict:
             ("daily_ai_max_records", 0, 200, 30),
             ("daily_ai_batch_size", 1, 10, 8),
             ("daily_max_records", 1, 200, 30),
+            ("review_daily_max_papers", 1, 30, 15),
             ("citation_growth_max_records", 1, 100, 20),
             ("weekly_max_detailed_papers", 1, 8, 8),
             ("weekly_lookback_days", 1, 30, 7),

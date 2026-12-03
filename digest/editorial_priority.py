@@ -132,16 +132,18 @@ def score(paper: dict, settings: dict, tracked: set[str], metrics: dict) -> floa
 
 def reorder(records: list[dict], settings: dict, subs: list[dict],
             metrics: dict, *, preserve_backlog: bool = True, sub: dict | None = None) -> list[dict]:
-    """Prioritize within each subscription but reserve alternating oldest slots."""
+    """Prioritize within each subscription; reserve oldest slots for fairness."""
     if not enabled(settings):
         return records
     tracked = _tracked(subs)
     from .ranking import assess
+    review = (settings.get("dual_delivery") or {}).get("review_style") is True
     def combined(r):
         relevance = 0
         if sub is not None and ((sub.get("ranking") or {}).get("enabled",
-                (settings.get("ranking") or {}).get("enabled", False))):
-            relevance = max(0, min(3, assess(r["paper"], sub, settings)[0] / 10))
+                (settings.get("ranking") or {}).get("enabled", False)) or review):
+            points = assess(r["paper"], sub, settings)[0]
+            relevance = max(-6, min(20, points * 0.8)) if review else max(0, min(3, points / 10))
         return score(r["paper"], settings, tracked, metrics) + relevance
     ranked = deque(sorted(records, key=lambda r: -combined(r)))
     if not preserve_backlog:
@@ -150,7 +152,8 @@ def reorder(records: list[dict], settings: dict, subs: list[dict],
                                                    r["paper"].get("publication_date") or "")))
     result, seen = [], set()
     while ranked or oldest:
-        for queue in (ranked, oldest):
+        # Three ranked slots for each oldest slot in review mode.
+        for queue in ((ranked, ranked, ranked, oldest) if review else (ranked, oldest)):
             while queue and queue[0]["paper"]["key"] in seen:
                 queue.popleft()
             if queue:

@@ -37,3 +37,7 @@ npm test
 使用 `config/subscriptions.yaml` 空订阅模板执行测试。仓库源码公开并不代表任意人可以调用生产 API、读取私人订阅或使用新仓库的 Secrets。
 
 **迁移激活步骤、私有令牌权限、回滚办法请看 [docs/MIGRATION.md](docs/MIGRATION.md)。**
+
+## 长期开发与交接
+
+每次开始新开发对话，先阅读 [AGENTS.md](AGENTS.md) 和 [PROJECT_STATE.md](PROJECT_STATE.md)，结合本 README、最新提交及测试/部署记录确定实际状态。重要功能、版本、部署和技术决策完成后同步更新状态文档；不要依赖单一聊天历史。迁移期间另读 [docs/MIGRATION.md](docs/MIGRATION.md)。

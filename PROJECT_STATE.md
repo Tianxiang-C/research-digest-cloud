@@ -134,5 +134,10 @@
 
 - 新需求：优先高分区期刊/高影响力或关注作者；日报和周报改为连续综合正文、正文引文和统一 APA 参考文献，实际施引论文与普通论文同等分析。单纯引用计数变化不虚构施引文章。
 - 已在 `feat/editorial-review` 建立 [draft PR #1](https://github.com/Tianxiang-C/research-digest-cloud/pull/1)，最新功能提交 `785fa13b8623a1def9d81c9eb448681df6130e89`。实现可选期刊/作者优先级（已核实的 ISSN 分区数据可配置；OpenAlex 两年平均被引及作者 h-index 仅作代理指标）、保留旧记录的公平槽位、全局综述的来源 ID 验证、真实书目渲染、施引论文真实发表日期及来源保留。最多六次附加批量指标查询，失败降级；AI 综合失败明确标注并保留已核验信息/题名及书目。
-- 首版提交 `8148cd0cbefb1f104fd150fc72be525993f72588` 的 PR CI 47128397378 已通过：Python 255 passed（5 warnings），Node 46 passed。后续提交的 CI 及真实无邮件预览尚需核实；不声称新版已部署。
+- 首版提交 `8148cd0cbefb1f104fd150fc72be525993f72588` 的 PR CI 47128397378 已通过：Python 255 passed（5 warnings），Node 46 passed。后续提交 CI 已通过（见第 20 节）；真实无邮件预览尚未执行，不声称新版已部署。
 - 两个功能开关默认关闭，尚未修改私人订阅配置、生产 main 业务代码、Secrets 或 Cloudflare 部署。下一步：通过最新 CI 后审查合并、为不发邮件的试读配置新格式，验证整期引文覆盖/施引论文/排序，再启用正式格式。尚无授权的 JCR/中科院分区数据集，不能自动声称正式分区；控制台设置与指标缓存、历史元数据覆盖、真实 AI 效果及首次迁移正式投递待验收。
+
+## 20. 编辑综述开发分支 CI 验收（2026-12-03）
+
+- 最新提交 `785fa13b8623a1def9d81c9eb448681df6130e89` 的 [PR CI 47128791900](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/47128791900) completed/success；Python 258 passed（5 warnings，日志显示 OA XML 元素真值判断弃用警告），Node 46 passed/0 failed；公开源码检查及全部步骤通过。较迁移基线新增 8 项测试，覆盖优先级、旧记录公平性、引用 ID、施引论文去重及日期、全局综合和保守降级。
+- PR #1 仍为 draft、未合并；测试使用模拟输入与模型输出，未验证真实 OpenAlex 指标响应、实际 AI 综合质量或正式分区数据库。待审查合并策略、试读配置及无邮件预览，再启用新版。此次仅更新状态文档，不改变正式推送格式或调度。

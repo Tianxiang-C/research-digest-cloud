@@ -15,10 +15,10 @@ from pathlib import Path
 from typing import Callable, Any
 
 from .llm import _targets
-from .settings import ROOT
+from .settings import DATA_ROOT
 
 LOG = logging.getLogger(__name__)
-CACHE_DIR = ROOT / "data" / "ai_cache"
+CACHE_DIR = DATA_ROOT / "data" / "ai_cache"
 CACHE_VERSION = 1
 
 

@@ -155,8 +155,11 @@ def _openalex_content_url(url: str, identifier: str, fmt: str) -> str:
 
 def parse_work(raw: dict) -> dict:
     authors, affiliations = [], []
+    author_ids = []
     for a in raw.get("authorships") or []:
         who = a.get("author") or {}
+        if who.get("id"):
+            author_ids.append(who["id"])
         name = who.get("display_name") or a.get("raw_author_name") or ""
         if name:
             by_author = [clean_text(x) for x in (a.get("raw_affiliation_strings") or [])
@@ -198,6 +201,9 @@ def parse_work(raw: dict) -> dict:
         "year": raw.get("publication_year"),
         "publication_date": raw.get("publication_date") or "",
         "authors": authors, "affiliations": affiliations,
+        "openalex_author_ids": list(dict.fromkeys(author_ids)),
+        "openalex_source_id": src.get("id") or "",
+        "issns": src.get("issn") or [],
         "journal": clean_text(src.get("display_name") or ""),
         "openalex_type": raw.get("type") or "",
         "raw_type": raw.get("raw_type") or "",

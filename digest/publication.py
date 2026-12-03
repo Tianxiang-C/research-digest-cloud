@@ -68,6 +68,9 @@ def publication_label(paper: dict) -> str:
 
 
 def eligible_for_details(paper: dict, settings: dict) -> bool:
+    if paper.get("record_type") == "citing_work" and (settings.get("dual_delivery") or {}).get("review_style") is True:
+        from .review_digest import as_article
+        paper = as_article(paper)
     kind = publication_kind(paper)
     if kind == "journal_article":
         return True

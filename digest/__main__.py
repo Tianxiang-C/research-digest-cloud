@@ -336,7 +336,9 @@ def create_reports(cfg: dict, state: dict, subs: list[dict], now: datetime,
             analysis = {"overview": overview, "papers": []}
         else:
             analysis = summarize(sub, detail_papers, cfg)
-            if len(detail_papers) >= 2 and cfg["settings"].get("ai", {}).get("synthesis_enabled", False):
+            if (len(detail_papers) >= 2 and cfg["settings"].get("ai", {}).get("synthesis_enabled", False)
+                    and not (title_prefix == "个人学术每周深度综述"
+                             and (settings.get("dual_delivery") or {}).get("review_style") is True)):
                 analysis = synthesize(sub, detail_papers, analysis, cfg)
         # Unselected DOI records are *not* marked as delivered.
         waiting = [r for r in pending(state, sid)
@@ -361,8 +363,12 @@ def create_reports(cfg: dict, state: dict, subs: list[dict], now: datetime,
         deliveries.append((sid, [p["key"] for p in papers]))
     if not sections:
         return "", "", []
-    html, md = (render_digest(sections, now) if title_prefix == "个人学术文摘"
-                else render_digest(sections, now, title_prefix=title_prefix))
+    if (settings.get("dual_delivery") or {}).get("review_style") is True and title_prefix == "个人学术每周深度综述":
+        from .review_digest import render_review
+        html, md = render_review(sections, now, cfg, title_prefix=title_prefix, use_ai=not no_ai)
+    else:
+        html, md = (render_digest(sections, now) if title_prefix == "个人学术文摘"
+                    else render_digest(sections, now, title_prefix=title_prefix))
     if cfg["settings"].get("save_reports", True):
         REPORTS.mkdir(parents=True, exist_ok=True)
         stamp = now.strftime("%Y-%m-%d_%H%M")
@@ -425,7 +431,7 @@ def run(args: argparse.Namespace) -> None:
             return
 
     strategy = cfg["settings"].get("delivery_strategy", "legacy")
-    dual_modes = {"daily-brief", "weekly-review", "preview-daily", "preview-daily-ai", "preview-weekly"}
+    dual_modes = {"daily-brief", "weekly-review", "preview-daily", "preview-daily-ai", "preview-weekly", "preview-editorial"}
     if strategy != "dual" and args.mode in {"daily-brief", "weekly-review"}:
         raise ValueError("请先在控制台启用双层推送模式，避免误触发正式邮件")
     if strategy == "dual" or args.mode in dual_modes:
@@ -520,7 +526,7 @@ def run(args: argparse.Namespace) -> None:
 
 def main():
     parser = argparse.ArgumentParser(description="Personal research digest")
-    parser.add_argument("--mode", choices=["auto", "scan", "scan-scheduled", "send", "mail-test", "preview", "preview-small", "ask", "probe", "daily-brief", "weekly-review", "preview-daily", "preview-daily-ai", "preview-weekly"], default="auto")
+    parser.add_argument("--mode", choices=["auto", "scan", "scan-scheduled", "send", "mail-test", "preview", "preview-small", "ask", "probe", "daily-brief", "weekly-review", "preview-daily", "preview-daily-ai", "preview-weekly", "preview-editorial"], default="auto")
     parser.add_argument("--subscription", help="只发送/预览指定订阅 ID")
     parser.add_argument("--paper", help="用 ask 模式追问的论文 ID")
     parser.add_argument("--question", help="用 ask 模式追问的内容")

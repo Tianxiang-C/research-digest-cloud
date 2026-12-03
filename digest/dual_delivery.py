@@ -89,11 +89,17 @@ def due(kind: str, state: dict, now: datetime, opts: dict,
     return datetime.fromisoformat(activated_at) <= anchor
 
 
-def select_daily(state: dict, subs: list[dict], cap: int) -> dict[str, list[dict]]:
+def select_daily(state: dict, subs: list[dict], cap: int,
+                 settings: dict | None = None) -> dict[str, list[dict]]:
     """Round-robin among subscriptions, globally deduplicated and backlog-fair."""
     if not 1 <= cap <= 200:
         raise ValueError("daily_max_records 必须在 1–200 之间")
     queues = {s["id"]: balanced_pending(pending(state, s["id"])) for s in subs}
+    from .editorial_priority import enabled, collect_metrics, reorder
+    if settings and enabled(settings):
+        pool = {r["paper"]["key"]: r for queue in queues.values() for r in queue}
+        metrics = collect_metrics(list(pool.values()), settings)
+        queues = {sid: reorder(queue, settings, subs, metrics) for sid, queue in queues.items()}
     chosen = {s["id"]: [] for s in subs}
     seen: set[str] = set()
     while len(seen) < cap:
@@ -201,6 +207,12 @@ def select_weekly(state: dict, subs: list[dict], now: datetime,
             candidates.append(item)
         queues[sid] = [record for record, _, _ in order_records(
             candidates, sub, settings)]
+    from .editorial_priority import enabled, collect_metrics, reorder
+    if enabled(settings):
+        pool = {r["paper"]["key"]: r for queue in queues.values() for r in queue}
+        metrics = collect_metrics(list(pool.values()), settings)
+        queues = {sid: reorder(queue, settings, subs, metrics, preserve_backlog=False)
+                  for sid, queue in queues.items()}
     picked = {s["id"]: [] for s in subs}
     keys: set[str] = set()
     while len(keys) < review_cap:
@@ -265,6 +277,25 @@ def render_daily(chosen: dict[str, list[dict]], subs: list[dict],
     if history_preview:
         for sub, _, _ in sections:
             sub["section_label"] = "历史已通知样本（仅供测试）"
+    from .review_digest import enabled as review_enabled, prepare, render_review
+    if review_enabled(settings) and cfg is not None:
+        if use_ai and opts.get("daily_ai_enabled", False):
+            from .daily_ai import summarize_daily
+            from .publication import publication_kind
+            items, _ = prepare(sections)
+            candidates = [x["paper"] for x in items if publication_kind(x["paper"]) == "journal_article"]
+            candidates = candidates[:int(opts.get("daily_ai_max_records", 30))]
+            if candidates:
+                instructions = "\n".join(str(s.get("custom_instructions") or "") for s in subs)[:2500]
+                result = summarize_daily({"name": "本期跨订阅学术综述",
+                                          "custom_instructions": instructions}, candidates, cfg,
+                                         batch_size=int(opts.get("daily_ai_batch_size", 8)))
+                notes = {a["key"]: a for a in result.get("papers", [])}
+                for _, papers, analysis in sections:
+                    analysis["papers"] = [notes[p["key"]] for p in papers if p["key"] in notes]
+        return render_review(sections, now, cfg, title_prefix=(
+            "历史已通知论文 AI 试读（不发送）" if history_preview else "个人学术简报"),
+            use_ai=use_ai, history_preview=history_preview)
     if use_ai and cfg is not None and opts.get("daily_ai_enabled", False):
         from .daily_ai import summarize_daily
         from .publication import publication_kind
@@ -367,21 +398,29 @@ def run_dual(cfg: dict, state: dict, now: datetime, subs: list[dict],
     """Drive daily + weekly independently; previews have no state changes."""
     from .mail import deliver
 
+    if mode == "preview-editorial":
+        # Only this explicit no-mail invocation uses temporary overrides.
+        # No writes to the private YAML or activation/delivery receipts.
+        cfg = deepcopy(cfg)
+        cfg["settings"].setdefault("dual_delivery", {}).update(
+            {"review_style": True, "daily_ai_enabled": True})
+        cfg["settings"].setdefault("editorial_priority", {})["enabled"] = True
+        cfg["settings"]["save_reports"] = True
     settings = cfg["settings"]
     opts = options(settings)
-    is_preview = mode in {"preview-daily", "preview-daily-ai", "preview-weekly"}
+    is_preview = mode in {"preview-daily", "preview-daily-ai", "preview-weekly", "preview-editorial"}
     if not is_preview and ensure_activation(state, now):
         # Activation must survive a skipped scheduled run and must not mark
         # any paper as sent.
         save_state(state, state_path)
 
-    run_daily = mode in {"auto", "daily-brief", "preview-daily", "preview-daily-ai"}
+    run_daily = mode in {"auto", "daily-brief", "preview-daily", "preview-daily-ai", "preview-editorial"}
     if run_daily and (is_preview or due(
             "daily", state, now, opts, manual=mode == "daily-brief")):
-        selected = select_daily(state, subs, int(opts["daily_max_records"]))
+        selected = select_daily(state, subs, int(opts["daily_max_records"]), settings)
         count = sum(len(records) for records in selected.values())
         history_preview = False
-        if count == 0 and mode == "preview-daily-ai":
+        if count == 0 and mode in {"preview-daily-ai", "preview-editorial"}:
             selected = select_recent_notified_for_ai_preview(
                 state, subs, cap=min(5, int(opts["daily_ai_max_records"])))
             count = sum(len(records) for records in selected.values())

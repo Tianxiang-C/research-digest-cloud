@@ -232,6 +232,16 @@ def load_config(path: Path = CONFIG) -> dict:
                 or not 0 <= int(time_value[:2]) < 24
                 or not 0 <= int(time_value[3:]) < 60):
             raise ValueError("dual_delivery." + field + " 必须是 HH:MM")
+    if not isinstance(options.get("review_style", False), bool):
+        raise ValueError("dual_delivery.review_style 必须为布尔值")
+    editorial = settings.get("editorial_priority") or {}
+    if not isinstance(editorial, dict) or any(type(editorial.get(k, False)) is not bool
+            for k in ("enabled", "openalex_metrics")):
+        raise ValueError("editorial_priority 的开关必须为布尔值")
+    if not isinstance(editorial.get("journal_quartiles", {}), dict):
+        raise ValueError("editorial_priority.journal_quartiles 必须为对象")
+    if not isinstance(editorial.get("priority_author_ids", []), list):
+        raise ValueError("editorial_priority.priority_author_ids 必须为列表")
     if not isinstance(options.get("daily_ai_enabled", False), bool):
         raise ValueError("dual_delivery.daily_ai_enabled 必须为布尔值")
     for field, lower, upper, default in (

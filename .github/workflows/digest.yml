@@ -1,0 +1,112 @@
+name: Personal Academic Digest (isolated public runner)
+
+on:
+  schedule:
+    # UTC: 01:37,02:37,06:37,14:37 = China/SG 09:37,10:37,14:37,22:37
+    # All scheduled jobs are SKIPPED until the migration-ready repository
+    # variable DIGEST_PRODUCTION_ENABLED has been explicitly set to true.
+    - cron: '37 1,2,6,14 * * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Safe preview, scan, or production auto after cutover"
+        type: choice
+        default: preview-daily
+        required: true
+        options: [preview-daily, preview-weekly, preview-daily-ai, scan, auto]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: research-digest-public-production
+  cancel-in-progress: false
+
+jobs:
+  digest:
+    if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || vars.DIGEST_PRODUCTION_ENABLED == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Protect production and require private checkout credentials
+        env:
+          RUN_MODE: ${{ github.event_name == 'schedule' && 'auto' || inputs.mode }}
+          PRODUCTION_ENABLED: ${{ vars.DIGEST_PRODUCTION_ENABLED }}
+          PRIVATE_TOKEN: ${{ secrets.DIGEST_PRIVATE_REPO_TOKEN }}
+        run: |
+          if [ -z "$PRIVATE_TOKEN" ]; then
+            echo "Private data checkout is not authorized. Configure repository secret DIGEST_PRIVATE_REPO_TOKEN."
+            exit 1
+          fi
+          if [ "$RUN_MODE" = auto ] && [ "$PRODUCTION_ENABLED" != true ]; then
+            echo "Auto sending is blocked until the old private cron is disabled and DIGEST_PRODUCTION_ENABLED=true."
+            exit 1
+          fi
+
+      - name: Checkout audited public source (read only)
+        uses: actions/checkout@v4
+        with:
+          path: public-src
+          persist-credentials: false
+
+      - name: Checkout private data and historical receipts (separate worktree)
+        id: private_checkout
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/research-digest
+          token: ${{ secrets.DIGEST_PRIVATE_REPO_TOKEN }}
+          path: private-data
+          fetch-depth: 1
+          persist-credentials: true
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: public-src/requirements.txt
+
+      - name: Install application requirements
+        run: python -m pip install -r public-src/requirements.txt
+
+      - name: Run digest without exposing private data to public logs
+        id: execute
+        working-directory: public-src
+        env:
+          RUN_MODE: ${{ github.event_name == 'schedule' && 'auto' || inputs.mode }}
+          PRODUCTION_ENABLED: ${{ vars.DIGEST_PRODUCTION_ENABLED }}
+          OPENALEX_API_KEY: ${{ secrets.OPENALEX_API_KEY }}
+          SPRINGER_OPENACCESS_API_KEY: ${{ secrets.SPRINGER_OPENACCESS_API_KEY }}
+          OPENALEX_EMAIL: ${{ secrets.OPENALEX_EMAIL }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          AI_PROVIDER: ${{ vars.AI_PROVIDER }}
+          AI_MODEL: ${{ vars.AI_MODEL }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          EMAIL_FROM: ${{ secrets.EMAIL_FROM }}
+          EMAIL_TO: ${{ secrets.EMAIL_TO }}
+        run: |
+          if [ "$PRODUCTION_ENABLED" = true ]; then
+            python scripts/public_digest_runtime.py --mode "$RUN_MODE" --private-data ../private-data --production-enabled
+          else
+            python scripts/public_digest_runtime.py --mode "$RUN_MODE" --private-data ../private-data
+          fi
+
+      - name: Persist ONLY to the original private data repository
+        # Checkpoints should survive even if a later AI batch failed.
+        if: ${{ always() && steps.private_checkout.outcome == 'success' }}
+        working-directory: private-data
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- data/state.json data/status.json data/ai_cache reports
+          if ! git diff --cached --quiet; then
+            git -c commit.gpgsign=false commit --quiet -m "chore: save private literature digest state"
+            git pull --rebase --quiet
+            git push --quiet
+          fi
+          echo "Private data persistence checked. No state was committed to the public source repository."

@@ -96,3 +96,10 @@
 
 - 安全加固提交 `309734497f8d6a1676dd519c922d68e8bec5454d` 的 [CI run 47115966486](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/47115966486) 已核实 completed/success。公开源码安全检查通过；Python 250 passed（5 warnings，未逐条评估），Node 46 passed / 0 failed；各执行步骤均 success。
 - 下一步：用户在本地更新新仓库，再运行 Gitleaks 脱敏扫描，并在确认 `DIGEST_PRODUCTION_ENABLED` 不为 true 后执行一次 `preview-daily`，复验新持久化脚本、跨仓库写入及日志。旧生产保持不变；公开与生产切换仍需确认，SMTP 实际发送、仓库权限和分支保护待验收。
+
+## 14. 最终扫描及生产开关核对（2026-12-03）
+
+- 用户 CLI 确认本地 fast-forward 到 `74f8c09a57872433f24d64c0bee046d6a8ec5ae6`，Gitleaks 8.30.1 扫描 32 个提交、约 792 KB，no leaks found。
+- 用户 CLI 确认新建 `DIGEST_PRODUCTION_ENABLED=false`；连接器未独立读取变量值。两个仓库的 visibility 经 GitHub 元数据再次核实均为 private。
+- 加固后的无邮件预览 [run 47119724620](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/47119724620) 已由用户触发；仍须核对运行结论、私人仓库写入及日志。
+- 未改变生产调度、仓库可见性及 Secrets。公开前需确认可信写入者、Actions 策略，公开后配置分支保护，再验收 SMTP 与生产切换。

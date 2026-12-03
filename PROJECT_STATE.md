@@ -141,3 +141,9 @@
 
 - 最新提交 `785fa13b8623a1def9d81c9eb448681df6130e89` 的 [PR CI 47128791900](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/47128791900) completed/success；Python 258 passed（5 warnings，日志显示 OA XML 元素真值判断弃用警告），Node 46 passed/0 failed；公开源码检查及全部步骤通过。较迁移基线新增 8 项测试，覆盖优先级、旧记录公平性、引用 ID、施引论文去重及日期、全局综合和保守降级。
 - PR #1 仍为 draft、未合并；测试使用模拟输入与模型输出，未验证真实 OpenAlex 指标响应、实际 AI 综合质量或正式分区数据库。待审查合并策略、试读配置及无邮件预览，再启用新版。此次仅更新状态文档，不改变正式推送格式或调度。
+
+## 21. 编辑综述源码合并及独立试读入口（2026-12-03）
+
+- 用户同意合并已测试的新功能，正式格式暂不开启。新增 `preview-editorial` 模式（功能提交 `bfde5819d277e345cb8f6b11342690551b50c3c9`），仅在该次无邮件运行的内存配置启用综述、日报 AI 和编辑优先级，强制保存私人预览报告，不修改 YAML、投递回执、激活状态或生产开关；无待通知记录时取至多 5 篇历史已通知样本试读。
+- [PR CI 47130054257](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/47130054257) completed/success：Python 259 passed（5 warnings），Node 46 passed/0 failed，源码安全检查通过。PR #1 已合并，main merge commit `3a8cf474562a61e6bb0e03b4c7ec689ba1895848`。合并后 CI 尚未验收。
+- 下一步由用户手动触发 `gh workflow run digest.yml -R Tianxiang-C/research-digest-cloud --ref main -f mode=preview-editorial`，核对真实私人报告、正文引文、来源和排序指标覆盖。未实际执行真实 AI 试读；正式分区数据、历史作者/期刊 ID 覆盖、控制台设置及首次迁移正式投递仍待验收。保留现行生产调度和默认旧格式，不修改 Secrets 或 Cloudflare。

@@ -117,3 +117,20 @@ def why_read(reasons: list[str]) -> str:
     if not reasons:
         return ""
     return "研究兴趣匹配：" + "、".join(reasons[:3]) + "。仅基于题名／摘要的规则提示，不代表研究质量评价。"
+
+
+def review_focus(paper: dict, settings: dict, subs: Sequence[dict] = ()) -> int:
+    """Title-focused reading priority; not a quality score or exclusion rule."""
+    title = clean_text(paper.get("title") or "")
+    score = 0
+    for group in _TOPIC_GROUPS:
+        if any(_match(pattern, title) for pattern, _, _ in group):
+            score += 6
+    if _match(r"\b(?:eating behavio[u]?rs?|intuitive eating|weight stigma|weight bias|body weight perception)\b", title):
+        score += 5
+    for profile in [settings, *subs]:
+        terms = (profile.get("ranking") or {}).get("priority_terms") or []
+        if any(isinstance(t, str) and t.strip() and t.casefold() in title.casefold() for t in terms):
+            score += 3
+            break
+    return score

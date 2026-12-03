@@ -231,7 +231,8 @@ def synthesize_issue(items: list[dict], cfg: dict, *, use_ai: bool) -> tuple[lis
     stats = {"total": len(items), "eligible": len(supported), "integrated": 0,
              "groups": 0, "successful_groups": 0, "failed_groups": 0,
              "attempts": 0, "cache_hits": 0, "splits": 0, "errors": {},
-             "grouping": "not_used", "polish": "not_attempted"}
+             "grouping": "not_used", "polish": "not_attempted",
+             "retained_findings": 0, "withheld_findings": 0}
     cfg["_review_diagnostics"] = stats
     if not items:
         return [], False
@@ -284,6 +285,11 @@ def synthesize_issue(items: list[dict], cfg: dict, *, use_ai: bool) -> tuple[lis
         else:
             groups = _local_groups(supported)
             stats["grouping"] = "title_fallback"
+    # Prioritize groups containing the most relevant papers before any split
+    # consumes the shared request budget. All papers still remain referenced.
+    order = {k: i for i, k in enumerate(cfg.get("_review_priority_keys") or [])}
+    if order:
+        groups.sort(key=lambda g: min(order.get(x["paper"]["key"], len(order)) for x in g))
     stats["groups"] = len(groups)
     rows, unresolved = [], []
     paragraph = 0
@@ -318,8 +324,7 @@ def synthesize_issue(items: list[dict], cfg: dict, *, use_ai: bool) -> tuple[lis
         for part in result["paragraphs"]:
             rows.extend({**row, "paragraph": paragraph} for row in part["sentences"])
             paragraph += 1
-    if not rows:
-        return _fallback(items), False
+    integrated = bool(rows)
     # One optional bounded final editorial pass over successful material only.
     # Never replace successful content with failed output or introduce a new ID.
     if len(items) <= 15 and paragraph > 1 and stats["attempts"] < 12 and time.monotonic() < deadline:
@@ -346,10 +351,35 @@ def synthesize_issue(items: list[dict], cfg: dict, *, use_ai: bool) -> tuple[lis
             stats["polish"] = "accepted"
         else:
             stats["polish"] = "retained_verified_groups"
-    # Keep unsupported and failed groups cited without pretending that they
-    # contributed findings. Avoid recreating a long title-by-title list.
+    # Preserve source-audited individual results even when synthesis failed.
+    # Do not rewrite, truncate, or count these as cross-paper integration.
+    unresolved.sort(key=lambda x: order.get(x["paper"]["key"], len(order)))
+    withheld = []
+    for item in unresolved:
+        note = item["note"] or {}
+        text = str(note.get("findings") or note.get("summary") or "").strip()
+        if not text or not _safe_note(item):
+            withheld.append(item)
+            continue
+        try:
+            # Recheck the additional method guard; the original daily/weekly
+            # note has already passed the source-based evidence check.
+            _audit_methods(text, [item])
+            _, warning = audit_claim(text, {"_ai_fulltext": _safe_note(item)})
+            if warning:
+                raise ValueError("单篇保底核验未通过")
+        except ValueError:
+            withheld.append(item)
+            continue
+        rows.append({"text": text.rstrip("。；"), "refs": [item["ref"]],
+                     "paragraph": paragraph, "retained": True})
+        stats["retained_findings"] += 1
+    stats["withheld_findings"] = len(withheld)
+    if stats["retained_findings"]:
+        paragraph += 1
+    # Unsupported/unsafe items are still cited without invented conclusions.
     for group, text in (
-        (unresolved, "另有研究已获得基础解读，但本次综合未通过，暂不将其结论纳入综述"),
+        (withheld, "另有研究已获得基础解读，但保底核验未通过，暂不将其结论纳入综述"),
         ([x for x in missing if (x["note"] or {}).get("quality_note")],
          "部分论文的 AI 解读未通过自动核验，未纳入结果综合"),
         ([x for x in missing if not (x["note"] or {}).get("quality_note")],
@@ -357,7 +387,7 @@ def synthesize_issue(items: list[dict], cfg: dict, *, use_ai: bool) -> tuple[lis
         for i in range(0, len(group), 4):
             rows.append({"text": text, "refs": [x["ref"] for x in group[i:i+4]],
                          "paragraph": paragraph})
-    return rows, True
+    return rows, integrated
 
 
 def citation_label(p: dict) -> str:
@@ -392,18 +422,22 @@ def render_review(sections: list[tuple], now: datetime, cfg: dict, *,
     groups = {}
     for i, row in enumerate(rows):
         group = row.get("paragraph", i // 4 if len(rows) > 4 else 0)
-        groups.setdefault(group, []).append(clean_prose(row["text"]) + "（" +
+        prefix = "补充研究发现（单篇核验，未完成跨论文综合）：" if row.get("retained") and group not in groups else ""
+        groups.setdefault(group, []).append(prefix + clean_prose(row["text"]) + "（" +
                         "; ".join(cite(r) for r in row["refs"]) + "）。")
     paragraphs = ["".join(group) for group in groups.values()]
     paragraph = "\n\n".join(paragraphs)
     title = title_prefix + " · " + now.strftime("%Y-%m-%d")
     diagnostic = cfg.get("_review_diagnostics") or {}
     integrated_count = diagnostic.get("integrated", 0)
+    retained_count = diagnostic.get("retained_findings", 0)
     if integrated:
         intro = (f"依据通过基础核验的单篇解读，综合 {integrated_count}/{len(items)} 篇论文。"
                  "分主题生成，各主题之间不推断未经证实的联系。")
     else:
         intro = "综合未生成；以下为可得已核验解读或题名提示，不推断缺失的研究结果。"
+    if retained_count:
+        intro += f" 另保留 {retained_count} 篇通过基础核验的单篇发现，不计入跨论文综合。"
     if history_preview:
         intro = "【历史记录功能测试】仅使用已通知文献，不发送、不改变投递记录。" + intro
     context = []
@@ -447,14 +481,16 @@ def render_review(sections: list[tuple], now: datetime, cfg: dict, *,
                    f"{daily_stats.get('completed',0)} 篇，未完成 {daily_stats.get('missing',0)} 篇，"
                    f"存疑 {daily_stats.get('flagged',0)} 篇，标题级 {daily_stats.get('title_only',0)} 篇；"
                    f"失败批次 {daily_stats.get('failed_batches',0)}，拆分 {daily_stats.get('splits',0)}，"
-                   f"校验失败 {daily_stats.get('validation_failures',0)}，其他请求失败 {daily_stats.get('provider_failures',0)}。")
+                   f"校验失败 {daily_stats.get('validation_failures',0)}，其他请求失败 {daily_stats.get('provider_failures',0)}；"
+                   f"存疑解读重试 {daily_stats.get('recovery_attempted',0)} 篇，恢复 {daily_stats.get('recovered',0)} 篇。")
     if use_ai and diagnostic:
         reasons = "、".join(f"{k}={v}" for k,v in sorted(diagnostic.get("errors",{}).items())) or "无"
         ending += (f" 综合诊断：{integrated_count}/{diagnostic.get('eligible',0)} 篇可综合论文，"
                    f"主题分组 {diagnostic.get('grouping')}，成功组 {diagnostic.get('successful_groups',0)}，"
                    f"失败组 {diagnostic.get('failed_groups',0)}，拆分 {diagnostic.get('splits',0)}，"
                    f"生成调用 {diagnostic.get('attempts',0)}，失败类型 {reasons}；"
-                   f"整期润色 {diagnostic.get('polish','not_attempted')}。")
+                   f"整期润色 {diagnostic.get('polish','not_attempted')}；"
+                   f"单篇发现保底 {retained_count} 篇，保底仍不通过 {diagnostic.get('withheld_findings',0)} 篇。")
     md = ["# " + title, intro, "## 本期研究综述", paragraph or "本期没有可综合的实际论文。"]
     if context_text:
         md.extend(["## 引用追踪补充", context_text])

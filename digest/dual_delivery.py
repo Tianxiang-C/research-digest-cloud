@@ -299,8 +299,12 @@ def render_daily(chosen: dict[str, list[dict]], subs: list[dict],
             from .daily_ai import summarize_daily
             from .publication import publication_kind
             items, _ = prepare(sections)
-            candidates = [x["paper"] for x in items if publication_kind(x["paper"]) == "journal_article"]
-            candidates = candidates[:int(opts.get("daily_ai_max_records", 30))]
+            from .ranking import review_focus
+            candidates = [x for x in items if publication_kind(x["paper"]) == "journal_article"]
+            candidates.sort(key=lambda x: -(review_focus(x["paper"], settings, subs)
+                                            + (4 if x["contexts"] else 0)))
+            cfg["_review_priority_keys"] = [x["paper"]["key"] for x in candidates]
+            candidates = [x["paper"] for x in candidates[:int(opts.get("daily_ai_max_records", 30))]]
             if candidates:
                 instructions = "\n".join(str(s.get("custom_instructions") or "") for s in subs)[:2500]
                 result = summarize_daily({"name": "本期跨订阅学术综述",

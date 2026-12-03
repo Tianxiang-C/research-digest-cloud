@@ -283,7 +283,8 @@ def test_theme_group_failure_preserves_successful_group(monkeypatch):
     assert {r for row in rows for r in row["refs"]}=={x["ref"] for x in items}
     assert cfg["_review_diagnostics"]["integrated"]==8
     assert cfg["_review_diagnostics"]["failed_groups"]==1
-    assert any("暂不将其结论" in row["text"] for row in rows)
+    assert cfg["_review_diagnostics"]["retained_findings"]==1
+    assert any(row.get("retained") and row["refs"]==["R5"] for row in rows)
 
 
 def test_review_diagnostics_does_not_include_provider_message(monkeypatch):
@@ -393,3 +394,46 @@ def test_polish_accepts_shorter_complete_rewrite(monkeypatch):
     rows,ok=review.synthesize_issue(items,cfg,use_ai=True)
     assert ok and cfg["_review_diagnostics"]["polish"]=="accepted"
     assert len({row["paragraph"] for row in rows})==1
+
+
+def test_flagged_note_recovery_only_accepts_revalidated_findings(monkeypatch):
+    from digest import daily_ai, fulltext
+    papers=[{"key":str(i),"title":"Synthetic study","abstract":"Body image was associated with eating behavior."} for i in range(5)]
+    monkeypatch.setattr(fulltext,"prepare_ai_inputs",lambda p,*a,**k:p)
+    recovered=[]
+    def fake(system,prompt,cfg,**kwargs):
+        data=json.loads(prompt.split("：\n")[-1])
+        recovery=prompt.startswith("仅依据")
+        if recovery:
+            recovered.append(data[0]["key"])
+        rows=[]
+        for p in data:
+            text="研究发现身体意象与进食行为相关" if recovery and p["key"]!="1" else "研究证明了身体意象导致进食行为"
+            rows.append({"key":p["key"],"summary":text,"evidence_level":"摘要级"})
+        return kwargs["validate"](json.dumps({"overview":"研究关注身体意象","papers":rows}))
+    monkeypatch.setattr(daily_ai,"generate",fake)
+    cfg={"settings":{"dual_delivery":{"review_style":True}},"_review_priority_keys":["4","1","2","3","0"]}
+    result=daily_ai.summarize_daily({"name":"Test"},papers,cfg)
+    assert recovered==["4","1","2"]
+    stats=cfg["_daily_ai_diagnostics"]
+    assert stats["recovery_attempted"]==3 and stats["recovered"]==2 and stats["flagged"]==3
+    assert all("导致" not in x["summary"] for x in result["papers"])
+
+
+def test_all_synthesis_failed_retains_safe_notes_but_not_method_conflation(monkeypatch):
+    items=[{"ref":"R1","paper":{"key":"a"},"note":{"summary":"研究发现身体意象与进食行为相关","evidence_level":"摘要级"},"contexts":[]},
+           {"ref":"R2","paper":{"key":"b"},"note":{"summary":"传统交叉滞后面板模型可分离稳定个体间差异与个体内变化","evidence_level":"摘要级"},"contexts":[]}]
+    monkeypatch.setattr(review,"generate",lambda *a,**k: (_ for _ in ()).throw(RuntimeError("synthetic failure")))
+    cfg={}
+    rows,ok=review.synthesize_issue(items,cfg,use_ai=True)
+    assert not ok
+    assert cfg["_review_diagnostics"]["retained_findings"]==1
+    assert cfg["_review_diagnostics"]["withheld_findings"]==1
+    assert any(row.get("retained") and row["refs"]==["R1"] for row in rows)
+    assert not any("可分离" in row["text"] for row in rows)
+
+
+def test_core_title_focus_prioritizes_pertinent_work():
+    from digest.ranking import review_focus
+    assert review_focus({"title":"Depressive symptoms and eating behaviors"}, {}) > review_focus({"title":"Longitudinal hotel loyalty"}, {})
+    assert review_focus({"title":"Novel music intervention"}, {"ranking":{"priority_terms":["music intervention"]}})>0

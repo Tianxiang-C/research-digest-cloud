@@ -40,7 +40,7 @@
 
 ### 四、正式切换（严格按顺序）
 
-1. 审查新仓库所有提交、文件树及 `scripts/check_public_source.py`，必要时进行独立密钥扫描。建议给 `main` 配置分支保护（要求 PR 审查和 CI，禁止未知协作者直接写入），避免恶意修改生产工作流取得私人令牌。确认无私人数据后，才在 **新仓库** Settings → General → Danger Zone 中改为 Public。**永远不要把旧仓库改为 Public。**
+1. 确认新仓库所有提交、文件树及独立密钥扫描、CI 和预览均通过；检查 Settings → Collaborators 仅有可信写入者、Actions 权限默认只读，外部 PR 不获生产 Secrets，且新生产开关未启用。经用户确认才将 **新仓库** 改为 Public。若当前 Private 套餐不支持分支保护，公开后立即设置 main 保护（禁止强推和删除、要求可信合并及 CI，个人仓库避免要求无法满足的独立审查）；在保护和权限核实前不要启用新生产。**永远不要把旧仓库改为 Public。**
 2. **先禁用旧私人仓库的 `Personal Academic Digest` 定时工作流**（Actions → 对应工作流 → `...` → Disable workflow）。同时停用旧私人仓库的 `Verify Academic Digest` 自动 CI，避免控制台以后提交订阅配置时仍消耗 Private Actions 分钟。原 `Research Digest Failure Alert` 在新告警工作流确认正常后也可禁用。控制台继续保留，不用修改 Cloudflare Worker。
 3. 在新仓库 **Settings → Secrets and variables → Actions → Variables** 新增 `DIGEST_PRODUCTION_ENABLED`，Value = `true`。这才会激活公开仓库的自动调度（北京时间 09:37、10:37、14:37、22:37）。
 4. 首次成功推送后核对实际收到的邮件、旧私人 `data/state.json` 和单次去重记录，确认新仓库的公开工作树仍不含私有数据。

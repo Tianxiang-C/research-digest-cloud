@@ -35,4 +35,15 @@ def test_public_watchdog_cannot_run_for_untrusted_pr():
     assert "github.event.workflow_run.head_branch ==" in workflow
     assert "pull_request_target:" not in workflow
     assert "working-directory: private-data" in workflow
-    assert "data/failure_alert_state.json" in workflow
+    assert "persist_private_state.py --mode alert" in workflow
+
+
+def test_privileged_jobs_use_pinned_actions_and_no_dependency_cache():
+    import re
+    for filename in ("digest.yml", "failure-alert.yml"):
+        workflow = (ROOT / ".github" / "workflows" / filename).read_text("utf-8")
+        assert "cache: pip" not in workflow
+        assert "pip install --no-cache-dir" in workflow
+        assert workflow.index("pip install --no-cache-dir") < workflow.index("path: private-data")
+        assert all(re.fullmatch(r"[0-9a-f]{40}", ref) for ref in re.findall(r"uses: [^@\s]+@([^\s]+)", workflow))
+        assert "persist_private_state.py" in workflow

@@ -435,11 +435,16 @@ def run_dual(cfg: dict, state: dict, now: datetime, subs: list[dict],
             selected = select_daily(state, subs, int(opts["daily_max_records"]), settings)
         count = sum(len(records) for records in selected.values())
         history_preview = False
-        if count == 0 and mode in {"preview-daily-ai", "preview-editorial"}:
-            selected = select_recent_notified_for_ai_preview(
+        # Count-only alerts must not prevent a real-paper history preview.
+        real_count = sum(r["paper"].get("record_type") != "citation_growth"
+                         for records in selected.values() for r in records)
+        if (count == 0 and mode == "preview-daily-ai") or (real_count == 0 and mode == "preview-editorial"):
+            historical = select_recent_notified_for_ai_preview(
                 state, subs, cap=min(5, int(opts["daily_ai_max_records"])))
+            history_preview = any(historical.values())
+            if history_preview:
+                selected = historical
             count = sum(len(records) for records in selected.values())
-            history_preview = count > 0
             if history_preview:
                 LOG.info("AI 日报预览：无新记录，选取 %d 篇已通知论文演示（只读）",
                          count)

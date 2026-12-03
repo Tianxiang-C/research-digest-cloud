@@ -1,0 +1,265 @@
+"""v0.9.0: dual receipts, opt-in, dedupe, failure safety and AI caps."""
+from copy import deepcopy
+from datetime import datetime, timedelta
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from digest import __main__ as runner
+from digest import dual_delivery as dual
+from digest.settings import load_config
+from digest.state import add_papers, pending, global_delivery_at, save_state
+
+TZ = ZoneInfo("Asia/Shanghai")
+SUNDAY = datetime(2026, 11, 22, 10, 17, tzinfo=TZ)
+MONDAY = datetime(2026, 11, 23, 9, 17, tzinfo=TZ)
+
+
+def paper(i, *, abstract=True):
+    return {
+        "key": f"doi:10.1234/dual-{i}",
+        "doi": f"10.1234/dual-{i}",
+        "title": f"Body image paper {i}",
+        "authors": [{"name": "Researcher A"}],
+        "journal": "Body Image",
+        "year": 2026,
+        "publication_date": "2026-11-20",
+        "openalex_type": "article",
+        "source_type": "journal",
+        "abstract": "The study examines body image and eating pathology." if abstract else "",
+    }
+
+
+def setup(n=20):
+    subs = [
+        {"id": "topic", "name": "Body image", "enabled": True,
+         "mode": "query", "query": "\"body image\"",
+         "delivery": {"frequency": "weekly", "weekday": "sunday",
+                      "time": "09:15"},
+         "ranking": {"enabled": False}},
+        {"id": "journal", "name": "Body Image journal", "enabled": True,
+         "mode": "journal",
+         "journals": [{"name": "Body Image", "issn": "1740-1445"}],
+         "delivery": {"frequency": "weekly", "weekday": "sunday",
+                      "time": "09:15"},
+         "ranking": {"enabled": False}},
+    ]
+    state = {"version": 1, "papers": {}, "last_delivery": {}}
+    for i in range(n):
+        add_papers(state, "topic", [paper(i)], SUNDAY - timedelta(days=1))
+        if i % 3 == 0:
+            add_papers(state, "journal", [paper(i)], SUNDAY - timedelta(days=1))
+    cfg = {"settings": {
+        "delivery_strategy": "dual",
+        "save_reports": False,
+        "require_abstract_for_details": True,
+        "exclude_non_articles_from_details": True,
+        "affiliation_enrichment": {"enabled": False},
+        "abstract_enrichment": {"enabled": False},
+        "max_crossref_lookups_per_digest": 0,
+        "ai": {"synthesis_enabled": False},
+        "dual_delivery": {
+            "daily_time": "09:15",
+            "daily_max_records": 10,
+            "weekly_weekday": "sunday",
+            "weekly_time": "10:15",
+            "weekly_max_detailed_papers": 8,
+            "weekly_lookback_days": 7,
+            "brief_excerpt_chars": 80,
+        },
+    }, "subscriptions": subs}
+    return cfg, state, subs
+
+
+def test_legacy_config_defaults_off_and_validates_bad_dual_config(tmp_path):
+    cfg, state, subs = setup()
+    cfg["settings"]["delivery_strategy"] = "legacy"
+    file = tmp_path / "cfg.yaml"
+    import yaml
+    file.write_text(yaml.safe_dump(cfg, allow_unicode=True))
+    assert load_config(file)["settings"]["delivery_strategy"] == "legacy"
+    for broken in (
+        {"delivery_strategy": "surprise"},
+        {"dual_delivery": {"daily_time": "25:00"}},
+        {"dual_delivery": {"weekly_max_detailed_papers": 9}},
+    ):
+        altered = deepcopy(cfg)
+        altered["settings"].update(broken)
+        file.write_text(yaml.safe_dump(altered, allow_unicode=True))
+        with pytest.raises(ValueError):
+            load_config(file)
+
+
+def test_daily_selection_respects_old_global_receipts_and_cross_feed_dedupe():
+    _, state, subs = setup(30)
+    state["papers"][paper(0)["key"]]["global_delivered_at"] = SUNDAY.isoformat()
+    selected = dual.select_daily(state, subs, 10)
+    keys = [r["paper"]["key"] for group in selected.values() for r in group]
+    assert len(keys) == len(set(keys)) == 10
+    assert paper(0)["key"] not in keys
+    assert len(pending(state, "topic")) == 29
+
+
+def test_daily_and_weekly_receipts_do_not_cancel_each_other(tmp_path, monkeypatch):
+    cfg, state, subs = setup(12)
+    opts = dual.options(cfg["settings"])
+    start = SUNDAY - timedelta(days=2)
+    state["dual_delivery"] = {"activated_at": start.isoformat()}
+    delivered, ai_called = [], []
+    monkeypatch.setattr("digest.mail.deliver",
+                        lambda subject, html, md: delivered.append((subject, html, md)))
+    monkeypatch.setattr(dual, "apa7", lambda p: "APA " + p["title"])
+    monkeypatch.setattr(dual, "apa7_html", lambda p: "APA " + p["title"])
+    monkeypatch.setattr(runner, "apa7", lambda p: "APA " + p["title"])
+    monkeypatch.setattr(runner, "apa7_html", lambda p: "APA " + p["title"])
+    monkeypatch.setattr(runner, "enrich_crossref", lambda p: p)
+    def summarize(sub, papers, _cfg):
+        ai_called.extend(p["key"] for p in papers)
+        return {
+            "overview": "基于可得摘要进行方法对比。",
+            "papers": [{"key": p["key"], "summary": "文献研究目的",
+                        "method": "研究设计", "findings": "结果",
+                        "limitations": "局限"} for p in papers],
+        }
+    monkeypatch.setattr(runner, "summarize", summarize)
+    dest = tmp_path / "data" / "state.json"
+    dual.run_dual(cfg, state, SUNDAY, subs, dest, tmp_path / "reports")
+    assert len(delivered) == 2, "Sunday 10:17 sends daily and weekly separately"
+    assert "每日学术简报" in delivered[0][0]
+    assert "每周学术深度综述" in delivered[1][0]
+    assert "公开摘要原文节选" in delivered[0][2]
+    assert "研究设计" not in delivered[0][2]
+    assert len(ai_called) == len(set(ai_called)) == 8
+    notified = {k for k, r in state["papers"].items() if r.get("daily_notified_at")}
+    reviewed = {k for k, r in state["papers"].items() if r.get("weekly_reviewed_at")}
+    assert len(notified) == 10 and len(reviewed) == 8
+    assert reviewed.issubset(notified)
+    assert all(global_delivery_at(state["papers"][key]) for key in notified)
+    assert len(pending(state, "topic")) == 2
+    # Rechecking the same Sunday cannot send duplicates, even manually.
+    dual.run_dual(cfg, state, SUNDAY + timedelta(minutes=30),
+                  subs, dest, tmp_path / "reports")
+    assert len(delivered) == 2
+    # Next day can announce remaining legacy backlog, without re-reviewing
+    # articles already in the previous week's Sunday review.
+    dual.run_dual(cfg, state, MONDAY, subs, dest, tmp_path / "reports")
+    assert len(delivered) == 3 and "每日学术简报" in delivered[2][0]
+    assert len(pending(state, "topic")) == 0
+    assert not set(k for k,r in state["papers"].items()
+                   if r.get("weekly_reviewed_at")) - notified
+
+
+def test_email_failure_never_marks_daily_or_weekly_receipts(tmp_path, monkeypatch):
+    cfg, state, subs = setup(10)
+    state["dual_delivery"] = {
+        "activated_at": (SUNDAY - timedelta(days=1)).isoformat(),
+    }
+    monkeypatch.setattr(dual, "apa7", lambda p: "Citation")
+    monkeypatch.setattr(dual, "apa7_html", lambda p: "Citation")
+    def fail(*args):
+        raise OSError("SMTP not available")
+    monkeypatch.setattr("digest.mail.deliver", fail)
+    with pytest.raises(OSError, match="SMTP"):
+        dual.run_dual(cfg, state, SUNDAY, subs, tmp_path / "state.json",
+                      tmp_path / "reports")
+    assert not any(r.get("global_delivered_at") or r.get("daily_notified_at")
+                   or r.get("weekly_reviewed_at") for r in state["papers"].values())
+    assert not state["dual_delivery"].get("last_daily_at")
+    assert not state["dual_delivery"].get("last_weekly_at")
+
+
+def test_preview_has_no_ai_no_smtp_and_no_state_mutation(tmp_path, monkeypatch):
+    cfg, state, subs = setup(6)
+    baseline = deepcopy(state)
+    monkeypatch.setattr("digest.mail.deliver",
+                        lambda *_: pytest.fail("preview must not email"))
+    monkeypatch.setattr(runner, "summarize",
+                        lambda *_: pytest.fail("preview must not AI"))
+    monkeypatch.setattr(dual, "apa7", lambda p: "Citation")
+    monkeypatch.setattr(dual, "apa7_html", lambda p: "Citation")
+    dest = tmp_path / "data" / "state.json"
+    dual.run_dual(cfg, state, SUNDAY, subs, dest, tmp_path / "reports",
+                  mode="preview-daily")
+    dual.run_dual(cfg, state, SUNDAY, subs, dest, tmp_path / "reports",
+                  mode="preview-weekly")
+    assert state == baseline
+    assert not dest.exists()
+    assert not any(r.get("global_delivered_at") for r in state["papers"].values())
+
+
+
+def test_first_weekly_not_retroactive_and_missed_sunday_can_catch_up():
+    cfg, state, _subs = setup(1)
+    opts = dual.options(cfg["settings"])
+    state["dual_delivery"] = {
+        "activated_at": (SUNDAY + timedelta(hours=2)).isoformat(),
+    }
+    assert not dual.due("weekly", state, SUNDAY + timedelta(hours=2), opts)
+    state["dual_delivery"]["activated_at"] = (SUNDAY - timedelta(days=2)).isoformat()
+    assert dual.due("weekly", state, SUNDAY + timedelta(days=1), opts)
+    dual.complete_weekly(state, [], SUNDAY + timedelta(days=1))
+    assert not dual.due("weekly", state, SUNDAY + timedelta(days=1, minutes=2), opts)
+    assert not dual.due("daily", {"dual_delivery": {
+        "last_daily_at": SUNDAY.isoformat()}}, SUNDAY + timedelta(hours=1), opts)
+
+
+def test_weekly_candidates_exclude_legacy_and_keep_daily_reviewed_separate():
+    cfg, state, subs = setup(5)
+    for idx, record in enumerate(state["papers"].values()):
+        if idx == 0:
+            record["global_delivered_at"] = (SUNDAY - timedelta(days=1)).isoformat()
+        elif idx <= 3:
+            record["daily_notified_at"] = (SUNDAY - timedelta(hours=1)).isoformat()
+            record["global_delivered_at"] = record["daily_notified_at"]
+        else:
+            record["daily_notified_at"] = (SUNDAY - timedelta(hours=1)).isoformat()
+            record["weekly_reviewed_at"] = (SUNDAY - timedelta(minutes=20)).isoformat()
+    picks = dual.select_weekly(state, subs, SUNDAY, cfg["settings"],
+                               dual.options(cfg["settings"]))
+    keys = {r["paper"]["key"] for records in picks.values() for r in records}
+    assert len(keys) == 3
+    assert paper(0)["key"] not in keys and paper(4)["key"] not in keys
+
+
+
+def test_weekly_smtp_failure_keeps_daily_receipts_and_retries_safely(
+        tmp_path, monkeypatch):
+    cfg, state, subs = setup(6)
+    state["dual_delivery"] = {
+        "activated_at": (SUNDAY - timedelta(days=1)).isoformat(),
+    }
+    counts = {"daily": 0, "weekly": 0}
+
+    def flaky(subject, html, md):
+        if "每日" in subject:
+            counts["daily"] += 1
+            return
+        counts["weekly"] += 1
+        if counts["weekly"] == 1:
+            raise OSError("weekly SMTP failed")
+    monkeypatch.setattr("digest.mail.deliver", flaky)
+    monkeypatch.setattr(dual, "apa7", lambda p: "Citation")
+    monkeypatch.setattr(dual, "apa7_html", lambda p: "Citation")
+    monkeypatch.setattr(runner, "apa7", lambda p: "Citation")
+    monkeypatch.setattr(runner, "apa7_html", lambda p: "Citation")
+    monkeypatch.setattr(runner, "summarize", lambda s, papers, cfg: {
+        "overview": "Methods compared",
+        "papers": [{"key": p["key"], "summary": "Summary"} for p in papers],
+    })
+    path = tmp_path / "data" / "state.json"
+    with pytest.raises(OSError, match="weekly SMTP failed"):
+        dual.run_dual(cfg, state, SUNDAY, subs, path, tmp_path / "reports")
+    assert counts == {"daily": 1, "weekly": 1}
+    assert state["dual_delivery"].get("last_daily_at")
+    assert not state["dual_delivery"].get("last_weekly_at")
+    assert len([r for r in state["papers"].values()
+                if r.get("daily_notified_at")]) == 6
+    assert not any(r.get("weekly_reviewed_at") for r in state["papers"].values())
+    # Because daily was already delivered, a retry must only send the weekly.
+    dual.run_dual(cfg, state, SUNDAY + timedelta(minutes=2),
+                  subs, path, tmp_path / "reports")
+    assert counts == {"daily": 1, "weekly": 2}
+    assert state["dual_delivery"].get("last_weekly_at")
+    assert len([r for r in state["papers"].values()
+                if r.get("weekly_reviewed_at")]) == 6

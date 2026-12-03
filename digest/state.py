@@ -84,7 +84,8 @@ def add_papers(state: dict, sub_id: str, papers: list[dict], timestamp: datetime
                           "pmcid", "oa_pdf_url",
                           "csl_authors", "authors", "journal", "volume", "issue",
                           "pages", "article_number", "publication_date", "year",
-                          "affiliations", "pmid", "pubmed_url", "first_online_date"):
+                          "affiliations", "pmid", "pubmed_url", "first_online_date",
+                          "openalex_author_ids", "openalex_source_id", "issns", "issn"):
                 if p.get(field) and not previous.get(field):
                     previous[field] = p[field]
             # Refresh OpenAlex OA metadata without ever storing full text.

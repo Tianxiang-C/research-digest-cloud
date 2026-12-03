@@ -336,7 +336,8 @@ def create_reports(cfg: dict, state: dict, subs: list[dict], now: datetime,
             analysis = {"overview": overview, "papers": []}
         else:
             analysis = summarize(sub, detail_papers, cfg)
-            if len(detail_papers) >= 2 and cfg["settings"].get("ai", {}).get("synthesis_enabled", False):
+            if (len(detail_papers) >= 2 and cfg["settings"].get("ai", {}).get("synthesis_enabled", False)
+                    and not (settings.get("dual_delivery") or {}).get("review_style")):
                 analysis = synthesize(sub, detail_papers, analysis, cfg)
         # Unselected DOI records are *not* marked as delivered.
         waiting = [r for r in pending(state, sid)
@@ -361,8 +362,12 @@ def create_reports(cfg: dict, state: dict, subs: list[dict], now: datetime,
         deliveries.append((sid, [p["key"] for p in papers]))
     if not sections:
         return "", "", []
-    html, md = (render_digest(sections, now) if title_prefix == "个人学术文摘"
-                else render_digest(sections, now, title_prefix=title_prefix))
+    if (settings.get("dual_delivery") or {}).get("review_style") is True and title_prefix == "个人学术每周深度综述":
+        from .review_digest import render_review
+        html, md = render_review(sections, now, cfg, title_prefix=title_prefix, use_ai=not no_ai)
+    else:
+        html, md = (render_digest(sections, now) if title_prefix == "个人学术文摘"
+                    else render_digest(sections, now, title_prefix=title_prefix))
     if cfg["settings"].get("save_reports", True):
         REPORTS.mkdir(parents=True, exist_ok=True)
         stamp = now.strftime("%Y-%m-%d_%H%M")

@@ -40,15 +40,15 @@
 
 ### 四、正式切换（严格按顺序）
 
-1. 审查新仓库所有提交、文件树及 `scripts/check_public_source.py`，必要时进行独立密钥扫描。确认无私人数据后，才在 **新仓库** Settings → General → Danger Zone 中改为 Public。**永远不要把旧仓库改为 Public。**
-2. **先禁用旧私人仓库的 `Personal Academic Digest` 定时工作流**（Actions → 对应工作流 → `...` → Disable workflow）。控制台继续保留，不用修改 Cloudflare Worker。
+1. 审查新仓库所有提交、文件树及 `scripts/check_public_source.py`，必要时进行独立密钥扫描。建议给 `main` 配置分支保护（要求 PR 审查和 CI，禁止未知协作者直接写入），避免恶意修改生产工作流取得私人令牌。确认无私人数据后，才在 **新仓库** Settings → General → Danger Zone 中改为 Public。**永远不要把旧仓库改为 Public。**
+2. **先禁用旧私人仓库的 `Personal Academic Digest` 定时工作流**（Actions → 对应工作流 → `...` → Disable workflow）。同时停用旧私人仓库的 `Verify Academic Digest` 自动 CI，避免控制台以后提交订阅配置时仍消耗 Private Actions 分钟。原 `Research Digest Failure Alert` 在新告警工作流确认正常后也可禁用。控制台继续保留，不用修改 Cloudflare Worker。
 3. 在新仓库 **Settings → Secrets and variables → Actions → Variables** 新增 `DIGEST_PRODUCTION_ENABLED`，Value = `true`。这才会激活公开仓库的自动调度（北京时间 09:37、10:37、14:37、22:37）。
 4. 首次成功推送后核对实际收到的邮件、旧私人 `data/state.json` 和单次去重记录，确认新仓库的公开工作树仍不含私有数据。
 
 ### 五、故障与回滚
 
 - 如果新工作流不能访问私人仓库，检查细粒度令牌的 **Repository access / Contents: Read and write** 权限以及过期日期。不要扩大到所有仓库。
-- 如果新工作流异常，**先**在新仓库把 `DIGEST_PRODUCTION_ENABLED` 改为 `false`，**然后**在旧私人仓库重新启用旧的 Actions 工作流。顺序反过来可能导致重复投递。
+- 如果新工作流异常，**先**在新仓库把 `DIGEST_PRODUCTION_ENABLED` 改为 `false`，**然后**在旧私人仓库重新启用 `Personal Academic Digest` Actions 工作流。顺序反过来可能导致重复投递。只有需要回退旧版开发流程时才重新启用旧 `Verify Academic Digest` CI。
 - 原旧仓库中的订阅、AI checkpoint、历史报告、Git 提交不会因新仓库发布而丢失。
 - 新仓库是 public source、旧仓库是 private data；公众能读源码和通用 CI，但不能访问私人数据。不要为处理失败把完整生产日志/邮件/PDF 上传到公开仓库。
 

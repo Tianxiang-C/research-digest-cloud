@@ -162,7 +162,7 @@
 
 ## 24. 第二轮编辑质量改进（2026-12-03）
 
-- [PR #2](https://github.com/Tianxiang-C/research-digest-cloud/pull/2) 功能提交 `2cce61c2812b472092445c3f9aa619a558b7e634` 已通过 [CI 47132256042](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/47132256042)：Python 264 passed（5 warnings），Node 46 passed，公开源码安全检查通过，共 310 项。已合并 main `8b6c35bce91f3f690d23262e5a044126c2399f25`；合并后 CI 尚未验收。
+- [PR #2](https://github.com/Tianxiang-C/research-digest-cloud/pull/2) 功能提交 `2cce61c2812b472092445c3f9aa619a558b7e634` 已通过 [CI 47132256042](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/47132256042)：Python 264 passed（5 warnings），Node 46 passed，公开源码安全检查通过，共 310 项。已合并 main `8b6c35bce91f3f690d23262e5a044126c2399f25`；合并后 CI 47132492102 已通过（Python 264 passed，Node 46 passed，安全检查通过）。
 - 综述改用主题自然段结构，每句最多四篇真实引用；新增针对 CLPM 与 RI-CLPM 混淆及个体内外效应依据不足的保守检查；AI 核验失败的论文明确标记，保留真实书目。自动核验仍不是完整事实核查。
 - 引文优先使用 Crossref 结构化作者信息（精确 DOI 核对，单期最多 25 次、40 秒时间预算，单次请求超时不超过 5 秒）；未获可靠姓名时保留原始姓名。同一作者年份冲突仍采用明确的编号区分，尚未实现完整 APA 年份后缀消歧。
 - 综述模式下论文和单纯被引计数分别限额（论文沿用现有上限、计数默认 20 条，按学者合并展示）；真实施引论文加少量优先分。历史 OpenAlex 作品 ID 补齐作者和期刊 ID 最多两次批量请求，影响力指标最多六次批量请求；结合已有主题相关性及积压公平策略。私人报告附候选期刊/作者指标覆盖及正式分区覆盖。正式分区数据集仍未接入。

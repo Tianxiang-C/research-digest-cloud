@@ -35,6 +35,7 @@ def options(settings: dict) -> dict:
     base = {
         "daily_time": "09:15",
         "daily_max_records": 30,
+        "citation_growth_max_records": 20,
         "weekly_weekday": "sunday",
         "weekly_time": "10:15",
         "weekly_max_detailed_papers": 8,
@@ -90,32 +91,45 @@ def due(kind: str, state: dict, now: datetime, opts: dict,
 
 
 def select_daily(state: dict, subs: list[dict], cap: int,
-                 settings: dict | None = None) -> dict[str, list[dict]]:
-    """Round-robin among subscriptions, globally deduplicated and backlog-fair."""
+                 settings: dict | None = None, *,
+                 diagnostics: dict | None = None) -> dict[str, list[dict]]:
+    """Round-robin with separate real-paper and count-event budgets in review mode."""
     if not 1 <= cap <= 200:
         raise ValueError("daily_max_records 必须在 1–200 之间")
     queues = {s["id"]: balanced_pending(pending(state, s["id"])) for s in subs}
-    from .editorial_priority import enabled, collect_metrics, reorder
-    if settings and enabled(settings):
-        pool = {r["paper"]["key"]: r for queue in queues.values() for r in queue}
-        metrics = collect_metrics(list(pool.values()), settings)
-        queues = {sid: reorder(queue, settings, subs, metrics) for sid, queue in queues.items()}
+    from .editorial_priority import rank_queues
+    review = ((settings or {}).get("dual_delivery") or {}).get("review_style") is True
+    events = {sid: [r for r in q if r["paper"].get("record_type") == "citation_growth"]
+              for sid, q in queues.items()} if review else {}
+    if review:
+        queues = {sid: [r for r in q if r["paper"].get("record_type") != "citation_growth"]
+                  for sid, q in queues.items()}
+    queues = rank_queues(queues, settings or {}, subs, preserve_backlog=True,
+                         diagnostics=diagnostics)
     chosen = {s["id"]: [] for s in subs}
     seen: set[str] = set()
-    while len(seen) < cap:
-        advanced = False
-        for sub in subs:
-            sid = sub["id"]
-            queue = queues[sid]
-            while queue and queue[0]["paper"]["key"] in seen:
-                queue.pop(0)
-            if queue and len(seen) < cap:
-                item = queue.pop(0)
-                chosen[sid].append(item)
-                seen.add(item["paper"]["key"])
-                advanced = True
-        if not advanced:
-            break
+
+    def allocate(pool, limit):
+        selected = 0
+        while selected < limit:
+            advanced = False
+            for sub in subs:
+                sid = sub["id"]
+                queue = pool[sid]
+                while queue and queue[0]["paper"]["key"] in seen:
+                    queue.pop(0)
+                if queue and selected < limit:
+                    item = queue.pop(0)
+                    chosen[sid].append(item)
+                    seen.add(item["paper"]["key"])
+                    selected += 1
+                    advanced = True
+            if not advanced:
+                break
+
+    allocate(queues, cap)
+    if review:
+        allocate(events, int(options(settings or {})["citation_growth_max_records"]))
     return chosen
 
 
@@ -207,12 +221,8 @@ def select_weekly(state: dict, subs: list[dict], now: datetime,
             candidates.append(item)
         queues[sid] = [record for record, _, _ in order_records(
             candidates, sub, settings)]
-    from .editorial_priority import enabled, collect_metrics, reorder
-    if enabled(settings):
-        pool = {r["paper"]["key"]: r for queue in queues.values() for r in queue}
-        metrics = collect_metrics(list(pool.values()), settings)
-        queues = {sid: reorder(queue, settings, subs, metrics, preserve_backlog=False)
-                  for sid, queue in queues.items()}
+    from .editorial_priority import rank_queues
+    queues = rank_queues(queues, settings, subs, preserve_backlog=False)
     picked = {s["id"]: [] for s in subs}
     keys: set[str] = set()
     while len(keys) < review_cap:
@@ -417,7 +427,12 @@ def run_dual(cfg: dict, state: dict, now: datetime, subs: list[dict],
     run_daily = mode in {"auto", "daily-brief", "preview-daily", "preview-daily-ai", "preview-editorial"}
     if run_daily and (is_preview or due(
             "daily", state, now, opts, manual=mode == "daily-brief")):
-        selected = select_daily(state, subs, int(opts["daily_max_records"]), settings)
+        if (settings.get("dual_delivery") or {}).get("review_style") is True:
+            diagnostics = {}
+            selected = select_daily(state, subs, int(opts["daily_max_records"]), settings, diagnostics=diagnostics)
+            cfg["_editorial_diagnostics"] = diagnostics
+        else:
+            selected = select_daily(state, subs, int(opts["daily_max_records"]), settings)
         count = sum(len(records) for records in selected.values())
         history_preview = False
         if count == 0 and mode in {"preview-daily-ai", "preview-editorial"}:

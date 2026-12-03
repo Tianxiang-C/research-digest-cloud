@@ -11,3 +11,7 @@ The original layout and ordering remain the default until explicitly enabled. We
 ## No-mail live preview
 
 After merge and CI, dispatch `digest.yml` from main with `mode=preview-editorial`. This temporarily enables editorial priority and review style in memory only; it never sends or changes delivery receipts or YAML. It writes preview-editorial HTML/Markdown to the private report directory, or samples previously notified journal papers if there are no pending records. No production flag changes. Verify the resulting private report before activation.
+
+## Second editorial quality pass
+
+The review uses one to four thematic paragraphs and at most four references per generated sentence. A conservative method guard checks within-/between-person claims and rejects the known CLPM/RI-CLPM conflation. Flagged notes are labeled explicitly. In review mode actual articles have their own daily cap; count-only events are separately capped (default 20) and summarized by scholar, not expanded as a title list. Actual citing articles retain a small priority bonus. Exact DOI Crossref author-only enrichment is bounded to 25 lookups/40 seconds; literal names remain when verified structure is unavailable. Old OpenAlex work IDs are backfilled transiently in at most two batches; selected candidate metric coverage is shown only in the private report, not public logs. Ranking combines bounded impact and existing configured relevance with oldest-record fairness. No formal quartile dataset is bundled; the live coverage and writing quality require another no-mail preview.

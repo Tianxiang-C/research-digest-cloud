@@ -104,3 +104,69 @@ def apa7_html(paper: dict) -> str:
     parser.feed(raw)
     parser.close()
     return "".join(parser.parts)
+
+
+def enrich_review_authors(items: list[dict], *, http=None, max_lookups: int = 25,
+                          seconds: float = 40) -> dict:
+    """Exact DOI, author-only Crossref lookup. No name guessing or state writes.
+
+    Bounded by both count and elapsed time; output stays in the private report.
+    """
+    import time
+    from urllib.parse import quote
+    import requests
+    from .source import normalize_doi
+
+    def structured(p):
+        authors = p.get("csl_authors") or []
+        return bool(authors) and all(isinstance(a, dict) and
+                                    (a.get("family") or a.get("literal")) for a in authors)
+
+    deadline = time.monotonic() + max(0, min(60, seconds))
+    budget = max(0, min(30, max_lookups))
+    client = http or requests
+    cache = {}
+    for item in items:
+        p = item["paper"]
+        if structured(p):
+            continue
+        doi = normalize_doi(p.get("doi") or "")
+        if not doi:
+            continue
+        if doi not in cache:
+            left = deadline - time.monotonic()
+            if budget <= 0 or left <= 0:
+                continue
+            budget -= 1
+            cache[doi] = None
+            try:
+                response = client.get("https://api.crossref.org/works/" + quote(doi, safe=""),
+                                      timeout=min(5, left), allow_redirects=False)
+                if response.status_code != 200:
+                    continue
+                msg = response.json().get("message", {})
+                if normalize_doi(msg.get("DOI") or "") != doi:
+                    continue
+                authors = msg.get("author") or []
+                if not isinstance(authors, list) or not authors:
+                    continue
+                names = []
+                for a in authors:
+                    family = clean_text(a.get("family"))
+                    literal = clean_text(a.get("name"))
+                    if family:
+                        names.append({"family": family, "given": clean_text(a.get("given"))})
+                    elif literal:
+                        names.append({"literal": literal})
+                    else:
+                        names = []
+                        break
+                if names:
+                    cache[doi] = names
+            except (requests.RequestException, ValueError, TypeError, AttributeError):
+                continue
+        if cache.get(doi):
+            item["paper"] = {**p, "csl_authors": cache[doi]}
+            item["paper"].pop("apa7", None)
+            item["paper"].pop("apa7_html", None)
+    return {"structured": sum(structured(x["paper"]) for x in items), "total": len(items)}

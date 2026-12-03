@@ -46,11 +46,11 @@ def test_merge_citing_work_with_same_doi_and_preserve_context():
 def test_review_rejects_invented_or_omitted_ids():
     items = [{"ref":"R1","note":{"summary":"研究关注身体意象","evidence_level":"摘要级"}},
              {"ref":"R2","note":{"summary":"研究关注进食行为","evidence_level":"摘要级"}}]
-    valid = {"sentences":[{"text":"现有研究关注身体意象和进食行为","refs":["R1","R2"]}]}
+    valid = {"paragraphs":[{"sentences":[{"text":"现有研究关注身体意象和进食行为","refs":["R1","R2"]}]}]}
     assert review.validate(json.dumps(valid), items) == valid
     for refs in [["R1"],["R1","R3"]]:
         with pytest.raises(ValueError):
-            review.validate(json.dumps({"sentences":[{"text":"现有研究关注身体意象和进食行为","refs":refs}]}),items)
+            review.validate(json.dumps({"paragraphs":[{"sentences":[{"text":"现有研究关注身体意象和进食行为","refs":refs}]}]}),items)
 
 
 def test_reference_only_fallback_is_honest_and_one_bibliography():
@@ -58,7 +58,7 @@ def test_reference_only_fallback_is_honest_and_one_bibliography():
          "apa7":"Example. (2025). Topic.","apa7_html":"Example. (2025). Topic."}
     h,m = review.render_review([({},[p],{"papers":[]})], datetime(2026,1,1),{},
                                title_prefix="日报",use_ai=False)
-    assert "综合未生成" in m and "Example，2025" in m
+    assert "综合未生成" in m and "Example, 2025" in m
     assert "未据此推断研究结果" in m and m.count("Example. (2025). Topic.") == 1
     assert "参考文献（APA 7）" in h
 
@@ -95,8 +95,8 @@ def test_daily_review_uses_real_citing_papers_and_one_global_summary(monkeypatch
                            "evidence_level":"摘要级"} for p in papers]}
     monkeypatch.setattr(daily_ai,"summarize_daily",notes)
     def synth(system,prompt,cfg,**kwargs):
-        return kwargs["validate"](json.dumps({"sentences":[{"text":"这些研究共同关注身体意象",
-                                                             "refs":["R1","R2"]}]}))
+        return kwargs["validate"](json.dumps({"paragraphs":[{"sentences":[{"text":"这些研究共同关注身体意象",
+                                                             "refs":["R1","R2"]}]}]}))
     monkeypatch.setattr(review,"generate",synth)
     h,m=dual.render_daily(chosen,subs,datetime(2026,1,1),cfg["settings"],
                           dual.options(cfg["settings"]),cfg=cfg,use_ai=True)
@@ -125,7 +125,7 @@ def test_editorial_preview_overrides_only_in_memory_and_never_sends(monkeypatch,
     original = deepcopy(cfg)
     original_state = deepcopy(state)
     chosen = {"a": [record("sample")]}
-    monkeypatch.setattr(dual, "select_daily", lambda s, subs, cap, settings: (
+    monkeypatch.setattr(dual, "select_daily", lambda s, subs, cap, settings, **kwargs: (
         chosen if settings["editorial_priority"]["enabled"] else pytest.fail("priority disabled")))
     def render(*args, **kwargs):
         settings = args[3]
@@ -142,3 +142,86 @@ def test_editorial_preview_overrides_only_in_memory_and_never_sends(monkeypatch,
     assert len(list((tmp_path/"reports").glob("preview-editorial-*.md"))) == 1
     assert "preview-editorial" in runtime.NON_SENDING_MODES
     assert "preview-editorial" in runtime.ALLOWED_MODES
+
+
+def test_reject_clpm_within_between_conflation_and_excessive_citations():
+    items = [{"ref":f"R{i}","note":{"summary":"采用传统交叉滞后面板模型考察关联",
+              "evidence_level":"摘要级"}} for i in range(1,6)]
+    def value(text, refs):
+        return json.dumps({"paragraphs":[{"sentences":[{"text":text,"refs":refs}]}]})
+    with pytest.raises(ValueError):
+        review.validate(value("传统交叉滞后面板模型可区分个体间差异与个体内动态变化", ["R1"]), items[:1])
+    with pytest.raises(ValueError):
+        review.validate(value("研究考察心理变量之间的纵向关联", [x["ref"] for x in items]), items)
+    ri = {"ref":"R1","note":{"summary":"采用随机截距交叉滞后面板模型区分个体内与个体间效应",
+                             "evidence_level":"摘要级"}}
+    assert review.validate(value("随机截距交叉滞后面板模型用于区分个体间差异与个体内动态变化", ["R1"]), [ri])
+
+
+def test_review_count_events_have_independent_cap(monkeypatch):
+    from digest import dual_delivery as dual
+    papers = [record("p"+str(i)) for i in range(4)]
+    events = [record("e"+str(i)) for i in range(5)]
+    for r in events:
+        r["paper"]["record_type"]="citation_growth"
+    monkeypatch.setattr(dual,"pending",lambda state,sid:events+papers)
+    subs=[{"id":"a"}]
+    settings={"dual_delivery":{"review_style":True,"citation_growth_max_records":2}}
+    picked=dual.select_daily({},subs,3,settings)["a"]
+    assert sum(r["paper"].get("record_type")=="citation_growth" for r in picked)==2
+    assert len(picked)==5
+
+
+def test_author_enrichment_requires_matching_doi_and_preserves_original():
+    from digest.citation import enrich_review_authors
+    class Response:
+        status_code=200
+        def json(self):
+            return {"message":{"DOI":"10.1234/test","author":[
+                {"family":"Example","given":"Alice Marie"}]}}
+    class Client:
+        def get(self,url,**kwargs):
+            return Response()
+    paper={"key":"a","doi":"10.1234/test","authors":[{"name":"Alice Marie Example"}]}
+    other={"key":"b","doi":"10.1234/other","authors":[{"name":"Other Name"}]}
+    items=[{"paper":paper},{"paper":other}]
+    stats=enrich_review_authors(items,http=Client())
+    assert stats=={"structured":1,"total":2}
+    assert items[0]["paper"]["csl_authors"][0]["family"]=="Example"
+    assert "csl_authors" not in paper and "csl_authors" not in items[1]["paper"]
+    assert review.citation_label(items[0]["paper"])=="Example, n.d."
+
+
+def test_citation_count_summary_and_unverified_note_are_explicit():
+    p={"key":"a","title":"Topic","year":2025,"authors":[{"family":"Example"}],
+       "apa7":"Example reference","apa7_html":"Example reference"}
+    events=[{"key":"e","record_type":"citation_growth","citation_scholar":"Scholar",
+             "citation_target_title":"A long monitored title"}]
+    _,m=review.render_review([({},[p]+events,{"papers":[{"key":"a","summary":"hidden",
+        "quality_note":"failed","evidence_level":"摘要级"}]})],datetime(2026,1,1),{},
+        title_prefix="日报",use_ai=False)
+    assert "AI 解读未通过自动核验" in m
+    assert "Scholar 1 条" in m and "A long monitored title" not in m
+
+
+def test_openalex_backfill_coverage_no_state_mutation(monkeypatch):
+    monkeypatch.setattr(priority,"env",lambda name:"synthetic-key")
+    class Response:
+        status_code=200
+        def __init__(self, rows): self.rows=rows
+        def json(self): return {"results":self.rows}
+    class Client:
+        def get(self,url,**kwargs):
+            assert kwargs["allow_redirects"] is False
+            if url.endswith("/works"):
+                return Response([{"id":"https://openalex.org/W123","primary_location":{"source":
+                    {"id":"S123","issn_l":"1234-5678"}},"authorships":[{"author":{"id":"A123"}}]}])
+            if url.endswith("/sources"):
+                return Response([{"id":"S123","summary_stats":{"2yr_mean_citedness":5}}])
+            return Response([{"id":"A123","summary_stats":{"h_index":40}}])
+    old={"paper":{"key":"p","openalex_id":"W123"}}
+    settings={"editorial_priority":{"enabled":True}}
+    hydrated=priority.hydrate_records([old],settings,http=Client())
+    metrics=priority.collect_metrics(hydrated,settings,http=Client())
+    assert priority.coverage(hydrated,settings,metrics)=={"papers":1,"journal":1,"author":1,"quartile":0}
+    assert "openalex_author_ids" not in old["paper"]

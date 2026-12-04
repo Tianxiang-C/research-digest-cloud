@@ -204,13 +204,14 @@
 
 ## 30. 第五轮研究发现保留与保守重试（2026-12-03）
 
-- [PR #5](https://github.com/Tianxiang-C/research-digest-cloud/pull/5) 功能提交 `e1c19db49297ca092cf96604da4421e9803223b1` 已通过 [CI 47140396775](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/47140396775)：Python 277 passed（5 warnings），Node 46 passed，公开源码安全检查通过，共 323 项。main 合并提交 `414ef7a76a1319ce8de26ce36f34758556efba44`；合并后 CI 待核查。
+- [PR #5](https://github.com/Tianxiang-C/research-digest-cloud/pull/5) 功能提交 `e1c19db49297ca092cf96604da4421e9803223b1` 已通过 [CI 47140396775](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/47140396775)：Python 277 passed（5 warnings），Node 46 passed，公开源码安全检查通过，共 323 项。main 合并提交 `414ef7a76a1319ce8de26ce36f34758556efba44`；合并后 CI 47140588950 已成功。
 - 保持综述日报 15 篇默认上限、后台检索及待通知队列不变。已入选论文的 AI 解读优先考虑核心主题题名、已配置关注词及实际施引上下文；综述分组也按该顺序优先处理。仅是处理优先级，不额外删除文献。
 - 单篇核验存疑时，在已有软时间预算内最多增加 3 次单篇重新解读逻辑调用，复用原始摘要／OA 正文材料，不复用被拒绝的模型断言；要求保守、简短、不写具体统计数字、显著性及强因果措辞，通过原证据核验与额外方法检查才替换存疑解读。失败保留原隐藏状态，成功缓存，诊断分别记录重试和恢复数。基础核验不是完整事实核查。
 - 跨论文综合失败时，对已有合格单篇解读的研究发现追加方法学和基本证据检查，合格则原样保留于补充段落，明确区分单篇保底与跨论文综合成功；不通过者仍隐藏结果。无额外保底模型调用，综合 12 次逻辑调用上限不变。新增合成测试覆盖保守重试、失败后保底以及主题优先。
 - 下一步：用户手动运行 `preview-editorial`，检查实际恢复数、单篇保底数、核心主题研究发现保留率、综合质量与总耗时。正式新版尚未启用，未修改私人 YAML、生产调度、Secrets 或 Cloudflare。正式分区数据和真实施引论文样本仍待验收。
 
-## 31. 受控免手动预览入口（开发中）
+## 31. 受控免手动预览入口（2026-12-04）
 
 - 用户希望无需重复操作终端或 Actions。现有连接器无 workflow_dispatch 能力；新增仅由可信 main 的固定请求文件路径变更启动的 `preview-editorial` 入口。请求内容不作为命令或参数读取。提交触发时强制无生产授权、无 SMTP 凭据、只持久化私人报告及缓存；失败提醒仍仅对正式 schedule 失败发送。沿用现有并发锁、隔离 checkout、日志抑制及生产调度。不增加密钥、权限或对外服务。
 - 入口需经 PR 安全测试及真实提交触发验证；未启用新版正式推送。
+- PR #6 已通过 CI 47248316022（Python 279 passed、Node 46 passed、安全检查通过，共 325 项）；已合并 main `3ff4d012591746b92312faa1f9b968de91cd0796`。首次请求提交 `e181cae6ec9ec4d5d0f6b78c3ba20e642e6d3a54` 成功推送，GitHub 已创建 [无邮件试读 run 47248477711](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/47248477711)，当前 queued，报告及私人写入尚待验收。另有正常无密钥 CI。今后用户要求试读时只更新请求序号一次，先确认无同类进行中运行，不需要用户手动操作；不得把请求文件用于正式发送。

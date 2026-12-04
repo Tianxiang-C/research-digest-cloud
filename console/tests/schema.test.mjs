@@ -213,7 +213,10 @@ subscriptions: []
     legacy_global_delivery:{
       frequency:"weekly",weekday:"sunday",weekdays:["sunday"],time:"09:15",
     },
+    editorial_priority:{enabled:false,openalex_metrics:true},
+    scholar_citing_strategy:"snapshot",scholar_citing_lookback_days:90,scholar_recent_citing_targets:10,
     dual_delivery:{
+      review_style:false,review_daily_max_papers:15,citation_growth_max_records:20,
       daily_time:"09:15",daily_max_records:30,
       weekly_weekday:"sunday",weekly_time:"10:15",
       weekly_max_detailed_papers:8,weekly_lookback_days:7,
@@ -451,4 +454,45 @@ test("control panel shows distinct membership entry points and keeps AI fields",
   assert.match(js,/findSubscriptionOverlaps/);
   assert.match(js,/subscriptionScope/);
   assert.match(js,/\.\.\.\(model\.settings\.dual_delivery \|\| \{\}\)/);
+});
+
+
+test("editorial preferences are explicit and advanced server fields are preserved", () => {
+  const original={max_detailed_papers:8,editorial_priority:{enabled:false,
+    journal_quartiles:{"1234-5678":{quartile:1}},priority_author_ids:["A1234"]},
+    dual_delivery:{review_style:false,extra_internal:"keep"}};
+  const view=editableSettings(original);
+  assert.equal(view.dual_delivery.review_style,false);
+  assert.equal(view.dual_delivery.review_daily_max_papers,15);
+  assert.equal(view.scholar_citing_strategy,"snapshot");
+  const next=validateSettings({...view,
+    dual_delivery:{...view.dual_delivery,review_style:true,daily_ai_enabled:true,
+      review_daily_max_papers:12,extra_internal:"overwrite"},
+    editorial_priority:{enabled:true,openalex_metrics:true,journal_quartiles:{}},
+    scholar_citing_strategy:"recent_window",scholar_citing_lookback_days:120,
+    scholar_recent_citing_targets:5},original);
+  assert.equal(next.dual_delivery.extra_internal,"keep");
+  const doc=YAML.parseDocument(YAML.stringify({settings:original}));
+  writeEditableSettings(doc,next);
+  const saved=doc.toJS().settings;
+  assert.equal(saved.dual_delivery.review_style,true);
+  assert.equal(saved.dual_delivery.review_daily_max_papers,12);
+  assert.equal(saved.scholar_citing_strategy,"recent_window");
+  assert.deepEqual(saved.editorial_priority.journal_quartiles,original.editorial_priority.journal_quartiles);
+  assert.deepEqual(saved.editorial_priority.priority_author_ids,["A1234"]);
+  assert.throws(()=>validateSettings({...view,scholar_citing_strategy:"unknown"},original),/施引追踪/);
+  assert.throws(()=>validateSettings({...view,scholar_recent_citing_targets:11},original),/1–10/);
+  assert.throws(()=>validateSettings({...view,dual_delivery:{...view.dual_delivery,review_daily_max_papers:31}},original),/review_daily_max_papers/);
+  assert.throws(()=>validateSettings({...view,editorial_priority:{enabled:"false"}},original),/布尔值/);
+});
+
+test("review and citing settings controls are rendered and wired", async () => {
+  const {readFileSync}=await import("node:fs");
+  const html=readFileSync(new URL("../public/index.html",import.meta.url),"utf8");
+  const js=readFileSync(new URL("../public/app.js",import.meta.url),"utf8");
+  for(const id of ["review-style","review-paper-limit","review-citation-limit","daily-ai-enabled",
+    "editorial-priority","editorial-metrics","citing-strategy","citing-days","citing-targets"]){
+    assert.match(html,new RegExp('id="'+id+'"'));
+    assert.ok(js.includes('$("'+id+'")'));
+  }
 });

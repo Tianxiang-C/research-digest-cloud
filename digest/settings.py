@@ -264,6 +264,12 @@ def load_config(path: Path = CONFIG) -> dict:
                                 or isinstance(settings[key], bool)
                                 or not low <= settings[key] <= high):
             raise ValueError(f"{key} 应为 {low}–{high} 之间的整数")
+    if settings.get("scholar_citing_strategy", "snapshot") not in {"snapshot", "recent_window"}:
+        raise ValueError("scholar_citing_strategy 应为 snapshot 或 recent_window")
+    for key, low, high in (("scholar_citing_lookback_days", 7, 180),
+                           ("scholar_recent_citing_targets", 1, 10)):
+        if key in settings and (type(settings[key]) is not int or not low <= settings[key] <= high):
+            raise ValueError(f"{key} 应为 {low}–{high} 之间的整数")
     for key, highest in (("scholar_max_citing_targets", 10),
                          ("scholar_max_citing_per_work", 100)):
         if key in settings and (not isinstance(settings[key], int) or

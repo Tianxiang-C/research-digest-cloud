@@ -181,8 +181,9 @@ def query_scholars(sub: dict, settings: dict, state: dict,
                 for alert in count_events:
                     found[alert["key"]] = alert
             if sub.get("track_citing_papers", False):
-                for alert in _citing_updates(
-                        http, author_id, name, settings, state, sub["id"], now):
+                finder = (_recent_citing_updates if settings.get("scholar_citing_strategy") == "recent_window"
+                          else _citing_updates)
+                for alert in finder(http, author_id, name, settings, state, sub["id"], now):
                     found[alert["key"]] = alert
     return sorted(found.values(),
                   key=lambda p: (p.get("publication_date") or "", p["key"]),
@@ -244,28 +245,98 @@ def _citing_updates(http, author_id: str, scholar_name: str, settings: dict,
         if previous is not None:
             old = set(previous)
             for citing_id in sorted(entries.keys() - old):
-                article = parse_work(entries[citing_id])
-                article.update({
-                    "key": f"citing:{target_id}:{citing_id}",
-                    "record_type": "citing_work",
-                    "citing_source_type": article.get("source_type") or "",
-                    "source_type": "citing_work",
-                    "citation_scholar": scholar_name,
-                    "citation_author_id": author_id,
-                    "citation_work_id": target_id,
-                    "citation_target_title": (
-                        state.get("scholar_work_titles", {}).get(sub_id, {})
-                        .get(author_id, {}).get(target_id, target_id)),
-                    "citing_work_id": citing_id,
-                    "citation_detected_on": now.date().isoformat(),
-                    "citing_paper_publication_date": article.get("publication_date") or "",
-                    # Sorting a notification by detection time rather than its
-                    # publication date does not assert that it was published today.
-                    "publication_date": now.date().isoformat(),
-                    "metadata_sources": ["OpenAlex: cites filter"],
-                })
+                article = _citing_event(entries[citing_id], target_id, citing_id,
+                                        author_id, scholar_name, state, sub_id, now)
                 events.append(article)
         # Accumulate IDs: a temporarily missing entry must not trigger
         # the same alert again when OpenAlex later restores the citation.
         registry[target_id] = sorted(set(previous or []) | set(entries))
+    return events
+
+
+def _citing_event(raw: dict, target_id: str, citing_id: str, author_id: str,
+                  scholar_name: str, state: dict, sub_id: str, now: datetime) -> dict:
+    article = parse_work(raw)
+    article.update({
+        "key": f"citing:{target_id}:{citing_id}",
+        "record_type": "citing_work",
+        "citing_source_type": article.get("source_type") or "",
+        "source_type": "citing_work",
+        "citation_scholar": scholar_name,
+        "citation_author_id": author_id,
+        "citation_work_id": target_id,
+        "citation_target_title": (
+            state.get("scholar_work_titles", {}).get(sub_id, {})
+            .get(author_id, {}).get(target_id, target_id)),
+        "citing_work_id": citing_id,
+        "citation_detected_on": now.date().isoformat(),
+        "citing_paper_publication_date": article.get("publication_date") or "",
+        # Sorting a notification by detection time rather than its
+        # publication date does not assert that it was published today.
+        "publication_date": now.date().isoformat(),
+        "metadata_sources": ["OpenAlex: cites filter"],
+    })
+    return article
+
+
+def _recent_citing_updates(http, author_id: str, scholar_name: str, settings: dict,
+                           state: dict, sub_id: str, now: datetime) -> list[dict]:
+    """Monitor recent publications citing top monitored works, regardless of lifetime counts.
+
+    A bounded publication-date window is not an OpenAlex ingestion/update
+    feed. First complete observation of each target is silent. A partial
+    response cannot advance its baseline. Keep the exact-snapshot registry
+    separate, including when switching strategies.
+    """
+    days = int(settings.get("scholar_citing_lookback_days", 90))
+    limit = int(settings.get("scholar_recent_citing_targets", 10))
+    cap = max(1, min(100, int(settings.get("scholar_max_citing_per_work", 100))))
+    since = (now.date() - timedelta(days=days)).isoformat()
+    until = now.date().isoformat()
+    counts = state.get("scholar_tracking", {}).get(sub_id, {}).get(author_id, {})
+    targets = sorted(((wid, int(n)) for wid,n in counts.items() if WORK_ID.fullmatch(wid)),
+                     key=lambda pair: (-pair[1], pair[0]))[:limit]
+    registry = state.setdefault("scholar_recent_citing_seen", {}).setdefault(
+        sub_id, {}).setdefault(author_id, {})
+    legacy = state.get("scholar_citing_seen", {}).get(sub_id, {}).get(author_id, {})
+    events = []
+    for target_id, _ in targets:
+        data = _request(http, {
+            "filter": f"cites:{target_id},type:article,from_publication_date:{since},to_publication_date:{until}",
+            "per_page": cap, "page": 1, "sort": "publication_date:desc",
+        })
+        count = (data.get("meta") or {}).get("count")
+        if type(count) is not int or not 0 <= count <= cap or len(data["results"]) != count:
+            LOG.warning("近期施引查询不完整，本目标基线不更新")
+            continue
+        entries, all_ids = {}, set()
+        complete = True
+        for raw in data["results"]:
+            if not isinstance(raw, dict):
+                complete = False
+                break
+            citing_id = str(raw.get("id") or "").rsplit("/",1)[-1].upper()
+            refs = {str(ref).rsplit("/",1)[-1].upper() for ref in raw.get("referenced_works") or []}
+            date = str(raw.get("publication_date") or "")
+            if (not WORK_ID.fullmatch(citing_id) or citing_id in all_ids or citing_id == target_id
+                    or target_id not in refs or not re.fullmatch(r"\d{4}-\d{2}-\d{2}",date)
+                    or not since <= date <= until):
+                complete = False
+                break
+            all_ids.add(citing_id)
+            if not raw.get("is_retracted"):
+                entries[citing_id] = raw
+        if not complete:
+            LOG.warning("近期施引关系或日期核验未通过，本目标基线不更新")
+            continue
+        previous = registry.get(target_id)
+        seen = set(previous or []) | set(legacy.get(target_id) or [])
+        if previous is not None:
+            for citing_id in sorted(entries.keys() - seen):
+                event = _citing_event(entries[citing_id], target_id, citing_id,
+                                      author_id, scholar_name, state, sub_id, now)
+                # Existing receipts may predate this strategy.
+                if event["key"] not in state.get("papers", {}):
+                    events.append(event)
+        registry[target_id] = sorted(seen | set(entries))
     return events

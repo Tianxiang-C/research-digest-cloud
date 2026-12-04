@@ -146,3 +146,52 @@ def test_citing_card_displays_publication_date_and_never_ai_summarizes(monkeypat
     assert "首次发现引用关系：2026-11-22" in md
     assert "新增施引论文" not in md  # do not confuse detection with publication
     assert sent[0][1] == [event["key"]]
+
+
+def test_recent_window_tracks_highly_cited_work_and_silently_baselines():
+    from digest.scholar import _recent_citing_updates
+    state = {"papers": {}, "scholar_tracking": {"scholar": {AUTHOR: {TARGET: 5000}}}}
+    opts = {"scholar_citing_strategy":"recent_window"}
+    known = citing("W3000000001",date="2026-11-20")
+    fresh = citing("W3000000002",date="2026-11-21")
+    first = HTTP([known])
+    assert _recent_citing_updates(first, AUTHOR, "Test", opts, state, "scholar", NOW)==[]
+    assert "from_publication_date:2026-08-24" in first.calls[0]["filter"]
+    second = _recent_citing_updates(HTTP([known,fresh]),AUTHOR,"Test",opts,state,"scholar",NOW+timedelta(days=1))
+    assert len(second)==1 and second[0]["citing_paper_publication_date"]=="2026-11-21"
+    assert second[0]["citation_detected_on"]=="2026-11-23"
+    assert second[0]["record_type"]=="citing_work"
+    assert _recent_citing_updates(HTTP([known,fresh]),AUTHOR,"Test",opts,state,"scholar",NOW+timedelta(days=2))==[]
+
+
+def test_recent_window_incomplete_or_unverified_response_does_not_advance():
+    from digest.scholar import _recent_citing_updates
+    state = {"papers": {}, "scholar_tracking": {"scholar": {AUTHOR: {TARGET: 5000}}}}
+    opts = {}
+    known = citing("W3000000001",date="2026-11-20")
+    invalid = citing("W3000000002",date="2026-11-21",link=False)
+    _recent_citing_updates(HTTP([known]),AUTHOR,"Test",opts,state,"scholar",NOW)
+    for http in (HTTP([known],count_override=101),HTTP([known,invalid]),HTTP([known,known])):
+        assert _recent_citing_updates(http,AUTHOR,"Test",opts,state,"scholar",NOW)==[]
+        assert state["scholar_recent_citing_seen"]["scholar"][AUTHOR][TARGET]==["W3000000001"]
+
+
+def test_recent_window_strategy_is_explicit_and_old_receipts_are_not_replayed():
+    class HighHTTP(HTTP):
+        def get(self,url,params,timeout):
+            if params["filter"].startswith("cites:"):
+                return super().get(url,params,timeout)
+            self.calls.append(dict(params))
+            if "from_publication_date:" in params["filter"]:
+                return Response({"meta":{"count":0},"results":[]})
+            raw=cited_work()
+            raw["cited_by_count"]=5000
+            return Response({"meta":{"count":1},"results":[raw]})
+    known=citing("W3000000001",date="2026-11-20")
+    fresh=citing("W3000000002",date="2026-11-21")
+    state={"papers":{}}
+    opts={**settings(),"scholar_citing_strategy":"recent_window"}
+    assert query_scholars(config(),opts,state,NOW,http=HighHTTP([known]))==[]
+    state["papers"]["citing:"+TARGET+":W3000000002"]={"paper":{"key":"existing"}}
+    assert query_scholars(config(),opts,state,NOW+timedelta(days=1),http=HighHTTP([known,fresh]))==[]
+    assert "scholar_citing_seen" not in state

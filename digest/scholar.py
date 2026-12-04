@@ -280,7 +280,8 @@ def _citing_event(raw: dict, target_id: str, citing_id: str, author_id: str,
 
 
 def _recent_citing_updates(http, author_id: str, scholar_name: str, settings: dict,
-                           state: dict, sub_id: str, now: datetime) -> list[dict]:
+                           state: dict, sub_id: str, now: datetime, *,
+                           sample_only: bool = False, diagnostics: dict | None = None) -> list[dict]:
     """Monitor recent publications citing top monitored works, regardless of lifetime counts.
 
     A bounded publication-date window is not an OpenAlex ingestion/update
@@ -301,6 +302,8 @@ def _recent_citing_updates(http, author_id: str, scholar_name: str, settings: di
     legacy = state.get("scholar_citing_seen", {}).get(sub_id, {}).get(author_id, {})
     events = []
     for target_id, _ in targets:
+        if diagnostics is not None:
+            diagnostics["targets_checked"] += 1
         data = _request(http, {
             "filter": f"cites:{target_id},type:article,from_publication_date:{since},to_publication_date:{until}",
             "per_page": cap, "page": 1, "sort": "publication_date:desc",
@@ -328,6 +331,13 @@ def _recent_citing_updates(http, author_id: str, scholar_name: str, settings: di
                 entries[citing_id] = raw
         if not complete:
             LOG.warning("近期施引关系或日期核验未通过，本目标基线不更新")
+            continue
+        if diagnostics is not None:
+            diagnostics["targets_complete"] += 1
+        if sample_only:
+            events.extend(_citing_event(raw, target_id, citing_id, author_id,
+                                       scholar_name, state, sub_id, now)
+                          for citing_id, raw in entries.items())
             continue
         previous = registry.get(target_id)
         seen = set(previous or []) | set(legacy.get(target_id) or [])

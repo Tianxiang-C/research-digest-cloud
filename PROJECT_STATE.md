@@ -253,3 +253,7 @@
 - PR #10 功能提交 `3585d663af9f3396eb712ba27980c62c66d9de16`，CI 47254129248 成功（287 Python、48 Node，共 335 项；安全检查通过）。main 合并 `d31dfa7075046192477a470bfbe454ebfb481b3c`；合并后 CI 47254235294 同样成功，并在实际运行输出 `Production readiness flag: enabled`，确认当前变量为 true。仍无正式 schedule 运行验收；拆分 cron 为尝试刷新，不保证平台已恢复。
 - Cloudflare 连接公开源码仓库成功，既有 Worker `research-digest-console` 新增生产构建触发器（main、console/**、/console、npm test、`npx wrangler deploy --config wrangler.build.jsonc --keep-vars`，禁用构建缓存）。采用账户已有通用 Workers Builds 授权，不新建 API token、不读取 token 内容，不修改其他项目。首次精确提交构建 `e5dd1f15-65e2-4446-8f47-a91e00de510d` success，2026-12-04 10:48:18 +08:00 部署新版本 `19eefc3e-0e9e-482f-bcc2-1ef3b5e335b1`，100% 流量；回读 ASSETS、OAuth/会话秘密绑定名称及私人 repo owner/name 均正确。原版本 `fe5630dd-baf6-487d-9f40-739fec5d065a` 可用于回退。登录后实际页面与配置保存尚未验收。生产网站 https://research-digest-console.cuitxpsy.workers.dev 。今后公开 main 的 console/** 提交可触发构建，私人仓库仍仅作为数据配置来源，不需持续同步控制台源码。
 - 尚未修改私人订阅或启用新版综述及近期施引策略；先确认调度恢复和登录/设置回读，再切换生产内容。正式期刊分区尚无授权数据。
+
+## 39. 控制台品牌图标（2026-12-04）
+
+- 按用户要求新增本地 SVG favicon：沿用控制台青绿色，白色打开书本与简化文字线条；页头同步使用同一图标。HTML 使用带版本查询参数的图标地址减少缓存影响，不引入外部资源。仅修改静态界面及测试，不改登录、推送或私人配置。待 CI 及 Cloudflare 自动构建验收。

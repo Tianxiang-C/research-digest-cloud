@@ -13,6 +13,7 @@ from public_digest_runtime import validate_private_root
 
 PATHS = {
     "digest": ("data/state.json", "data/status.json", "data/ai_cache", "reports"),
+    "preview": ("data/ai_cache", "reports"),
     "alert": ("data/failure_alert_state.json",),
 }
 
@@ -40,8 +41,9 @@ def persist(root: Path, mode: str) -> None:
     git("add", "--", *paths)
     if git("diff", "--cached", "--quiet", allowed=(0, 1)) == 0:
         return
-    message = ("chore: save private literature digest state" if mode == "digest"
-               else "chore: update private alert cooldown")
+    message = {"digest": "chore: save private literature digest state",
+               "preview": "chore: save private editorial preview",
+               "alert": "chore: update private alert cooldown"}[mode]
     git("-c", "commit.gpgsign=false", "commit", "--quiet", "-m", message)
     git("pull", "--rebase", "--quiet")
     git("push", "--quiet")

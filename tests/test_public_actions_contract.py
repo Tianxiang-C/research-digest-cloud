@@ -47,3 +47,35 @@ def test_privileged_jobs_use_pinned_actions_and_no_dependency_cache():
         assert workflow.index("pip install --no-cache-dir") < workflow.index("path: private-data")
         assert all(re.fullmatch(r"[0-9a-f]{40}", ref) for ref in re.findall(r"uses: [^@\s]+@([^\s]+)", workflow))
         assert "persist_private_state.py" in workflow
+
+
+def test_commit_preview_trigger_is_main_only_path_only_and_cannot_send():
+    import yaml
+    workflow = (ROOT / ".github/workflows/digest.yml").read_text("utf-8")
+    parsed = yaml.safe_load(workflow)
+    triggers = parsed[True]  # PyYAML YAML 1.1 treats unquoted 'on' as True.
+    assert triggers["push"] == {
+        "branches": ["main"],
+        "paths": [".github/editorial-preview-request.txt"],
+    }
+    job = parsed["jobs"]["digest"]
+    assert "github.ref == 'refs/heads/main'" in job["if"]
+    assert "github.event_name == 'schedule' && vars.DIGEST_PRODUCTION_ENABLED == 'true'" in job["if"]
+    guard = job["steps"][0]
+    execute = next(s for s in job["steps"] if s.get("id") == "execute")
+    for step in (guard, execute):
+        assert "github.event_name == 'push' && 'preview-editorial'" in step["env"]["RUN_MODE"]
+        assert "github.event_name != 'push'" in step["env"]["PRODUCTION_ENABLED"]
+    assert '[ "$TRIGGER_EVENT" = push ] && [ "$RUN_MODE" != preview-editorial ]' in guard["run"]
+    for k in ("SMTP_HOST","SMTP_PORT","SMTP_USER","SMTP_PASSWORD","EMAIL_FROM","EMAIL_TO"):
+        assert execute["env"][k] == "${{ github.event_name != 'push' && secrets." + k + " || '' }}"
+    assert "github.event_name == 'push' && 'preview' || 'digest'" in job["steps"][-1]["run"]
+    assert "github.event.workflow_run.event == 'schedule'" in (ROOT / ".github/workflows/failure-alert.yml").read_text("utf-8")
+
+
+def test_preview_persistence_allowlist_excludes_receipts(monkeypatch):
+    import sys
+    monkeypatch.syspath_prepend(str(ROOT / "scripts"))
+    from persist_private_state import PATHS
+    assert PATHS["preview"] == ("data/ai_cache", "reports")
+    assert "data/state.json" in PATHS["digest"]

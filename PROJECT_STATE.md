@@ -235,6 +235,13 @@
 
 - run 47250431726 成功，私人报告 `preview-citing-2026-12-04_1017.md` 实查：2 位学者、6/6 目标完整核验、171 条近期真实引用关系、6 篇独立期刊论文全部完成解读和综合，作者信息 6/6，重试恢复 1 篇。只表示样本，不是新增提醒。私人提交 `2152891708942f9cea257d44537a4a8aaaaae51b` 仅 4 份 AI 缓存与两份报告；无 artifacts，385 行公开日志未匹配常见密钥、邮箱或 DOI；请求 CI 47250431720 通过（284 Python、46 Node）。综述仍偏笼统、个别团体作者 APA 格式不佳，未证明持续追踪基线或正式 SMTP 实际运行。
 
-## 36. 控制台新版设置（开发中）
+## 36. 控制台新版设置（已合并，待部署）
 
 - 新增综述开关、日报 AI 开关、精选篇数、计数独立额度、编辑优先级及 OpenAlex 指标开关、施引策略/窗口/代表作数。沿用认证和 YAML 并发保护；默认关闭综述与影响力排序，原施引模式默认 snapshot；服务器保留正式分区等高级字段，拒绝越界值。仅公开源码开发，未改变私人生产配置或 Cloudflare 部署。待 CI、部署及实际配置回读验收。
+- PR #9 CI 47251478716 成功，Python 284 passed（5 warnings）、Node 48 passed、公开源码安全检查通过，共 332 项；main 合并提交 `c4bff372b86564a495593819595bb7c73fdac452`，合并 CI 47252640787 成功。
+
+## 37. 控制台部署准备及正式运行核查（2026-12-04）
+
+- Cloudflare 已核实既有 `research-digest-console` Worker 及原 GitHub OAuth、ASSETS、私人仓库配置绑定存在；当前版本 `fe5630dd-baf6-487d-9f40-739fec5d065a`，100% 流量。按 Worker tag 查询无 Workers Builds 触发器。未改 Worker、认证、密钥或连接权限；无可直接调用的现有部署链路，暂不使用其他项目的构建令牌或尝试绕过静态资源上传认证。
+- 原私人仓库 4 个控制台文件与公开迁移基线逐一比对一致后，将已验收的 `console/public/app.js`、`console/public/index.html`、`console/src/schema.mjs`、`console/tests/schema.test.mjs` 同步到私人 main 提交 `ce3533db1491649ad46678b6e482424540e4c397`（仅此四文件）。原私人 wrangler.jsonc、订阅、数据、缓存、密钥均未改。可由现有私仓本地 clone 的 console 目录执行 `npm install && npm run deploy`，保留现有登录和仓库指向；或一次性配置该 Worker 的专用 Git 自动构建（权限需核实）。尚未部署，不能声称新网页已上线。
+- 另发现公开 digest workflow 状态 active，但截至此次查询无 schedule 运行记录；私人 status 最近扫描及日报时间均为 2026-12-03 16:07:19 +08:00，最近周报 2026-12-01 12:57:13 +08:00。连接器不支持读取该 Actions variable endpoint；无法重新验证 DIGEST_PRODUCTION_ENABLED 或判断无定时事件的确切原因。之前用户已设置 true 的记录不等同于本次实测。正式调度及 SMTP 仍需验收，未修改生产配置或调度。下一步优先部署现有 Worker、回读登录和设置，再核查定时任务与正式新版启用；不新增重复发信任务。

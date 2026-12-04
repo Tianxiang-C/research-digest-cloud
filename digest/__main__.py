@@ -397,6 +397,11 @@ def run(args: argparse.Namespace) -> None:
     now = local_now(cfg)
     subs = [s for s in cfg["subscriptions"] if s.get("enabled", True)]
 
+    if args.mode == "preview-citing":
+        from .citing_preview import run_preview
+        run_preview(cfg, state, now, REPORTS)
+        return
+
     if args.mode == "probe":
         # Cheap pre-flight check: a tiny prompt, no Crossref, no state change,
         # no report generation and no email. A successful probe does not
@@ -526,7 +531,7 @@ def run(args: argparse.Namespace) -> None:
 
 def main():
     parser = argparse.ArgumentParser(description="Personal research digest")
-    parser.add_argument("--mode", choices=["auto", "scan", "scan-scheduled", "send", "mail-test", "preview", "preview-small", "ask", "probe", "daily-brief", "weekly-review", "preview-daily", "preview-daily-ai", "preview-weekly", "preview-editorial"], default="auto")
+    parser.add_argument("--mode", choices=["auto", "scan", "scan-scheduled", "send", "mail-test", "preview", "preview-small", "ask", "probe", "daily-brief", "weekly-review", "preview-daily", "preview-daily-ai", "preview-weekly", "preview-editorial", "preview-citing"], default="auto")
     parser.add_argument("--subscription", help="只发送/预览指定订阅 ID")
     parser.add_argument("--paper", help="用 ask 模式追问的论文 ID")
     parser.add_argument("--question", help="用 ask 模式追问的内容")

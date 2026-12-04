@@ -438,6 +438,9 @@ def render_review(sections: list[tuple], now: datetime, cfg: dict, *,
         intro = "综合未生成；以下为可得已核验解读或题名提示，不推断缺失的研究结果。"
     if retained_count:
         intro += f" 另保留 {retained_count} 篇通过基础核验的单篇发现，不计入跨论文综合。"
+    sample = cfg.get("_citation_preview")
+    if sample is not None:
+        intro = "【实际施引关系样本测试】近期发表的真实引用关系样本，不代表新增提醒；不发送邮件、不写投递或追踪基线。" + intro
     if history_preview:
         intro = "【历史记录功能测试】仅使用已通知文献，不发送、不改变投递记录。" + intro
     context = []
@@ -447,7 +450,8 @@ def render_review(sections: list[tuple], now: datetime, cfg: dict, *,
                                for name, target in item["contexts"] if target)
             if targets:
                 context.append("施引论文（" + cite(item["ref"]) + "）引用了" + targets +
-                               "；属于新发现引用关系，发表时间可能更早。")
+                               ("；为真实关系试读样本，不代表新发现。" if sample is not None
+                                else "；属于新发现引用关系，发表时间可能更早。"))
     if events:
         counts_by_scholar = Counter(str(e.get("citation_scholar") or "未标明学者") for e in events)
         detail = "、".join(name + " " + str(count) + " 条"
@@ -468,6 +472,10 @@ def render_review(sections: list[tuple], now: datetime, cfg: dict, *,
         refs.append((label + (p.get("apa7") or apa7(p)), label + (p.get("apa7_html") or apa7_html(p)), level))
     ending = ("阅读范围见参考文献；自动核验并非完整事实核查。期刊及作者指标只用于编辑优先级，不代表研究质量。"
               + f"结构化作者书目：{author_stats['structured']}/{author_stats['total']} 篇；缺失时保留原始姓名，不猜测姓氏。")
+    if sample is not None:
+        ending += (f" 施引样本诊断：学者 {sample['scholars']} 位，检查目标 {sample['targets_checked']} 篇，"
+                   f"完整核验目标 {sample['targets_complete']} 篇，真实关系 {sample['relations']} 条，"
+                   f"选取独立施引论文 {sample['selected']} 篇。")
     stats = cfg.get("_editorial_diagnostics") or {}
     if stats:
         ending += (f" 本期优先级候选 {stats.get('papers', 0)} 篇；"

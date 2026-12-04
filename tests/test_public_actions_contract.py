@@ -40,7 +40,7 @@ def test_public_watchdog_cannot_run_for_untrusted_pr():
 
 def test_privileged_jobs_use_pinned_actions_and_no_dependency_cache():
     import re
-    for filename in ("digest.yml", "failure-alert.yml"):
+    for filename in ("digest.yml", "failure-alert.yml", "citing-preview.yml"):
         workflow = (ROOT / ".github" / "workflows" / filename).read_text("utf-8")
         assert "cache: pip" not in workflow
         assert "pip install --no-cache-dir" in workflow
@@ -79,3 +79,16 @@ def test_preview_persistence_allowlist_excludes_receipts(monkeypatch):
     from persist_private_state import PATHS
     assert PATHS["preview"] == ("data/ai_cache", "reports")
     assert "data/state.json" in PATHS["digest"]
+
+
+def test_citing_preview_has_no_smtp_or_production_permission():
+    from scripts.public_digest_runtime import NON_SENDING_MODES
+    workflow = (ROOT / ".github/workflows/citing-preview.yml").read_text("utf-8")
+    assert "preview-citing" in NON_SENDING_MODES
+    assert "branches: [main]" in workflow
+    assert "paths: ['.github/citing-preview-request.txt']" in workflow
+    assert "group: research-digest-public-production" in workflow
+    assert "SMTP_" not in workflow and "EMAIL_TO" not in workflow
+    assert "--production-enabled" not in workflow
+    assert "persist_private_state.py --mode preview" in workflow
+    assert "pull_request" not in workflow and "workflow_dispatch" not in workflow

@@ -195,3 +195,30 @@ def test_recent_window_strategy_is_explicit_and_old_receipts_are_not_replayed():
     state["papers"]["citing:"+TARGET+":W3000000002"]={"paper":{"key":"existing"}}
     assert query_scholars(config(),opts,state,NOW+timedelta(days=1),http=HighHTTP([known,fresh]))==[]
     assert "scholar_citing_seen" not in state
+
+
+def test_real_citing_preview_uses_verified_samples_without_state_mutation(monkeypatch,tmp_path):
+    from copy import deepcopy
+    from digest import citing_preview
+    state={"papers":{"existing":{"paper":{"key":"existing"}}}}
+    old=deepcopy(state)
+    sub=config()
+    cfg={"settings":{},"subscriptions":[sub]}
+    raw=cited_work()
+    raw["authorships"]=[{"author":{"id":"https://openalex.org/"+AUTHOR}}]
+    class PreviewHTTP(HTTP):
+        def get(self,url,params,timeout):
+            if params["filter"].startswith("cites:"):
+                return super().get(url,params,timeout)
+            return Response({"meta":{"count":1},"results":[raw]})
+    seen=[]
+    def fake_render(chosen,subs,now,settings,opts,**kwargs):
+        seen.extend(r["paper"] for r in chosen["citation-preview"])
+        assert kwargs["cfg"]["_citation_preview"]["selected"]==1
+        return "<p>test</p>","test"
+    monkeypatch.setattr(citing_preview,"render_daily",fake_render)
+    stats=citing_preview.run_preview(cfg,state,NOW,tmp_path,http=PreviewHTTP([citing("W3000000001",date="2026-11-20")]))
+    assert state==old and cfg["settings"]=={}
+    assert stats=={"scholars":1,"targets_checked":1,"targets_complete":1,"relations":1,"selected":1}
+    assert seen[0]["citation_work_id"]==TARGET
+    assert len(list(tmp_path.glob("preview-citing-*.md")))==1

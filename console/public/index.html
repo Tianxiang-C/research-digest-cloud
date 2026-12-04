@@ -238,7 +238,22 @@
             </label>
             <p class="hint">GitHub Actions 每小时第 17、47 分钟检查，满足检索间隔时才请求数据库；不影响邮件计划。检索过于频繁会消耗更多数据库 API 配额。手动 scan 可以随时强制重新检索。</p>
 
-            <h3>推送策略（v0.9.1）</h3>
+            <h3>学者施引追踪（全局策略）</h3>
+            <label class="field" for="citing-strategy">
+              <span>实际施引论文检索模式</span>
+              <select id="citing-strategy">
+                <option value="snapshot">原有完整快照（默认）</option>
+                <option value="recent_window">近期发表施引论文（含高被引代表作）</option>
+              </select>
+            </label>
+            <div class="field-row" id="citing-window-options" hidden>
+              <label class="field" for="citing-days"><span>发表回溯天数（7–180）</span>
+                <input id="citing-days" type="number" min="7" max="180" value="90"></label>
+              <label class="field" for="citing-targets"><span>每位学者精查代表作（1–10）</span>
+                <input id="citing-targets" type="number" min="1" max="10" value="10"></label>
+            </div>
+            <p class="hint">仅对开启具体施引论文追踪的学者来源生效。首次建立基线不提醒历史记录；近期模式按发表日期筛选，不能保证捕获所有数据库新增引用。</p>
+            <h3>推送策略</h3>
             <label class="field" for="delivery-strategy">
               <span>当前运行的邮件模式</span>
               <select id="delivery-strategy">
@@ -259,7 +274,21 @@
                   <input type="number" id="dual-daily-limit" min="1" max="200" value="30">
                 </label>
               </div>
-              <p class="hint">日报默认为最多 30 条论文，并对符合条件的期刊论文提供简短 AI 解读；模型不可用时仍保留书目信息和公开摘要节选。每日 AI 上限与批次由仓库配置控制。</p>
+              <label class="field"><span><input type="checkbox" id="daily-ai-enabled"> 启用日报 AI 解读</span></label>
+              <label class="field"><span><input type="checkbox" id="review-style"> 启用新版综述式推送（日报及周报）</span></label>
+              <p id="review-ai-warning" class="hint" hidden>日报 AI 尚未开启：新版日报不会生成 AI 研究综述。</p>
+              <div id="review-options" hidden>
+                <div class="field-row">
+                  <label class="field" for="review-paper-limit"><span>精选日报论文上限（1–30）</span>
+                    <input id="review-paper-limit" type="number" min="1" max="30" value="15"></label>
+                  <label class="field" for="review-citation-limit"><span>被引计数独立额度（1–100）</span>
+                    <input id="review-citation-limit" type="number" min="1" max="100" value="20"></label>
+                </div>
+                <p class="hint">精选论文仍受每日总条数和 AI 预算限制；未入选文献保留待推送队列。</p>
+              </div>
+              <label class="field"><span><input type="checkbox" id="editorial-priority"> 启用期刊、作者与主题相关性优先排序</span></label>
+              <label class="field"><span><input type="checkbox" id="editorial-metrics"> 使用 OpenAlex 影响力指标辅助排序</span></label>
+              <p class="hint">影响力指标不是正式 JCR／中科院分区或研究质量评价。每日 AI 上限与批次仍由仓库配置控制。</p>
               <h4>每周深度综述（所有专题合计最多 8 篇）</h4>
               <div class="field-row">
                 <label class="field" for="dual-weekday">

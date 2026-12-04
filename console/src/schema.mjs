@@ -250,7 +250,17 @@ export function editableSettings(settings) {
     legacy_global_delivery: settings.legacy_global_delivery ?? {
       frequency: "weekly", weekday: "sunday", weekdays: ["sunday"], time: "09:15",
     },
+    editorial_priority: {
+      enabled: settings.editorial_priority?.enabled ?? false,
+      openalex_metrics: settings.editorial_priority?.openalex_metrics ?? true,
+    },
+    scholar_citing_strategy: settings.scholar_citing_strategy ?? "snapshot",
+    scholar_citing_lookback_days: settings.scholar_citing_lookback_days ?? 90,
+    scholar_recent_citing_targets: settings.scholar_recent_citing_targets ?? 10,
     dual_delivery: {
+      review_style: settings.dual_delivery?.review_style ?? false,
+      review_daily_max_papers: settings.dual_delivery?.review_daily_max_papers ?? 15,
+      citation_growth_max_records: settings.dual_delivery?.citation_growth_max_records ?? 20,
       daily_time: settings.dual_delivery?.daily_time ?? "09:15",
       daily_max_records: settings.dual_delivery?.daily_max_records ?? 30,
       weekly_weekday: settings.dual_delivery?.weekly_weekday ?? "sunday",
@@ -277,6 +287,11 @@ export function writeEditableSettings(doc, settings) {
   doc.setIn(["settings", "legacy_schedule_mode"], settings.legacy_schedule_mode);
   doc.setIn(["settings", "legacy_global_delivery"], settings.legacy_global_delivery);
   doc.setIn(["settings", "dual_delivery"], settings.dual_delivery);
+  for (const key of ["enabled", "openalex_metrics"]) {
+    doc.setIn(["settings", "editorial_priority", key], settings.editorial_priority[key]);
+  }
+  for (const key of ["scholar_citing_strategy", "scholar_citing_lookback_days",
+                     "scholar_recent_citing_targets"]) doc.setIn(["settings", key], settings[key]);
   doc.setIn(["settings", "email_delivery"], settings.email_delivery);
 }
 
@@ -336,14 +351,17 @@ export function validateSettings(value, original) {
     throw new Error("推送策略只能选择旧模式或每日简报＋每周综述");
   }
   const defaults = {
+    review_style:false, review_daily_max_papers:15, citation_growth_max_records:20,
     daily_time:"09:15", daily_max_records:30,
     weekly_weekday:"sunday", weekly_time:"10:15",
     weekly_max_detailed_papers:8, weekly_lookback_days:7,
     brief_excerpt_chars:120,
     daily_ai_enabled:false, daily_ai_max_records:30, daily_ai_batch_size:8,
   };
-  const dual = {...defaults, ...(original.dual_delivery || {}),
-    ...(value.dual_delivery || {})};
+  const dual = {...defaults, ...(original.dual_delivery || {})};
+  for (const key of Object.keys(defaults)) {
+    if (Object.hasOwn(value.dual_delivery || {}, key)) dual[key] = value.dual_delivery[key];
+  }
   for (const key of ["daily_time", "weekly_time"]) {
     if (typeof dual[key] !== "string" || !hhmm.test(dual[key])) {
       throw new Error("双层推送时间必须符合 HH:MM 格式");
@@ -352,17 +370,32 @@ export function validateSettings(value, original) {
   if (!WEEKDAYS.includes(dual.weekly_weekday)) {
     throw new Error("每周综述日期无效");
   }
-  if (typeof dual.daily_ai_enabled !== "boolean") {
+  if (typeof dual.daily_ai_enabled !== "boolean" || typeof dual.review_style !== "boolean") {
     throw new Error("日报 AI 快读启用状态必须为布尔值");
   }
   for (const [key, lower, upper] of [
     ["daily_ai_max_records",0,200], ["daily_ai_batch_size",1,10],
-    ["daily_max_records",1,200], ["weekly_max_detailed_papers",1,8],
+    ["daily_max_records",1,200], ["review_daily_max_papers",1,30],
+    ["citation_growth_max_records",1,100], ["weekly_max_detailed_papers",1,8],
     ["weekly_lookback_days",1,30], ["brief_excerpt_chars",0,500]
   ]) {
     if (!Number.isInteger(dual[key]) || dual[key] < lower || dual[key] > upper) {
       throw new Error("双层推送设置 " + key + " 必须在 " + lower + "–" + upper + " 之间");
     }
+  }
+  const editorial = {...(original.editorial_priority || {})};
+  for (const [key, fallback] of [["enabled",false],["openalex_metrics",true]]) {
+    const flag = value.editorial_priority?.[key] ?? editorial[key] ?? fallback;
+    if (typeof flag !== "boolean") throw new Error("影响力排序开关必须为布尔值");
+    editorial[key] = flag;
+  }
+  const citingStrategy = value.scholar_citing_strategy ?? original.scholar_citing_strategy ?? "snapshot";
+  if (!["snapshot","recent_window"].includes(citingStrategy)) throw new Error("施引追踪模式无效");
+  const citingDays = value.scholar_citing_lookback_days ?? original.scholar_citing_lookback_days ?? 90;
+  const citingTargets = value.scholar_recent_citing_targets ?? original.scholar_recent_citing_targets ?? 10;
+  if (!Number.isInteger(citingDays) || citingDays < 7 || citingDays > 180 ||
+      !Number.isInteger(citingTargets) || citingTargets < 1 || citingTargets > 10) {
+    throw new Error("近期施引窗口须为 7–180 天，代表作数量须为 1–10");
   }
   const email = value.email_delivery ?? original.email_delivery ??
     { mode: "per_subscription", time: "09:15" };
@@ -375,7 +408,9 @@ export function validateSettings(value, original) {
     max_detailed_papers: max, max_records_per_digest: records,
     brief_excerpt_chars: snippet, delivery_strategy: strategy,
     legacy_schedule_mode: legacyMode, legacy_global_delivery: globalCalendar,
-    dual_delivery: dual,
+    dual_delivery: dual, editorial_priority: editorial,
+    scholar_citing_strategy: citingStrategy, scholar_citing_lookback_days: citingDays,
+    scholar_recent_citing_targets: citingTargets,
     email_delivery: { mode: email.mode, time: email.time },
   };
 }

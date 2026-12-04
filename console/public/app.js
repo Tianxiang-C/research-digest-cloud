@@ -202,6 +202,9 @@ import { subscriptionScope, findSubscriptionOverlaps } from "./overlaps.mjs";
     $("weekday-wrap").hidden = f !== "weekly";
     $("month-wrap").hidden = f !== "monthly";
     $("dual-delivery-options").hidden = !dual;
+    $("review-options").hidden = !$("review-style").checked;
+    $("review-ai-warning").hidden = !$("review-style").checked || $("daily-ai-enabled").checked;
+    $("citing-window-options").hidden = $("citing-strategy").value !== "recent_window";
     $("legacy-delivery-options").hidden = dual;
     $("legacy-global-controls").hidden = dual || !legacyGlobal;
     const globalFrequency = $("legacy-global-frequency").value;
@@ -456,6 +459,15 @@ import { subscriptionScope, findSubscriptionOverlaps } from "./overlaps.mjs";
       input.checked = globalDays.includes(input.value);
     }
     const dual = model.settings.dual_delivery || {};
+    $("review-style").checked = dual.review_style === true;
+    $("review-paper-limit").value = dual.review_daily_max_papers ?? 15;
+    $("review-citation-limit").value = dual.citation_growth_max_records ?? 20;
+    $("daily-ai-enabled").checked = dual.daily_ai_enabled === true;
+    $("editorial-priority").checked = model.settings.editorial_priority?.enabled === true;
+    $("editorial-metrics").checked = model.settings.editorial_priority?.openalex_metrics !== false;
+    $("citing-strategy").value = model.settings.scholar_citing_strategy || "snapshot";
+    $("citing-days").value = model.settings.scholar_citing_lookback_days ?? 90;
+    $("citing-targets").value = model.settings.scholar_recent_citing_targets ?? 10;
     $("dual-daily-time").value = dual.daily_time || "09:15";
     $("dual-daily-limit").value = dual.daily_max_records ?? 30;
     $("dual-weekday").value = dual.weekly_weekday || "sunday";
@@ -559,8 +571,19 @@ import { subscriptionScope, findSubscriptionOverlaps } from "./overlaps.mjs";
       weekdays: checkedGlobalDays,
       month_day: Number($("legacy-global-month-day").value) || 1,
     };
+    model.settings.editorial_priority = {
+      enabled: $("editorial-priority").checked,
+      openalex_metrics: $("editorial-metrics").checked,
+    };
+    model.settings.scholar_citing_strategy = $("citing-strategy").value;
+    model.settings.scholar_citing_lookback_days = Number($("citing-days").value);
+    model.settings.scholar_recent_citing_targets = Number($("citing-targets").value);
     model.settings.dual_delivery = {
       ...(model.settings.dual_delivery || {}),
+      review_style: $("review-style").checked,
+      review_daily_max_papers: Number($("review-paper-limit").value),
+      citation_growth_max_records: Number($("review-citation-limit").value),
+      daily_ai_enabled: $("daily-ai-enabled").checked,
       daily_time: $("dual-daily-time").value || "09:15",
       daily_max_records: Number($("dual-daily-limit").value),
       weekly_weekday: $("dual-weekday").value,
@@ -903,6 +926,10 @@ import { subscriptionScope, findSubscriptionOverlaps } from "./overlaps.mjs";
              legacy_schedule_mode: model.settings.legacy_schedule_mode,
              legacy_global_delivery: model.settings.legacy_global_delivery,
              dual_delivery: model.settings.dual_delivery,
+              editorial_priority: model.settings.editorial_priority,
+              scholar_citing_strategy: model.settings.scholar_citing_strategy,
+              scholar_citing_lookback_days: model.settings.scholar_citing_lookback_days,
+              scholar_recent_citing_targets: model.settings.scholar_recent_citing_targets,
            },
         }),
       });

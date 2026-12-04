@@ -246,7 +246,10 @@
 - 原私人仓库 4 个控制台文件与公开迁移基线逐一比对一致后，将已验收的 `console/public/app.js`、`console/public/index.html`、`console/src/schema.mjs`、`console/tests/schema.test.mjs` 同步到私人 main 提交 `ce3533db1491649ad46678b6e482424540e4c397`（仅此四文件）。原私人 wrangler.jsonc、订阅、数据、缓存、密钥均未改。可由现有私仓本地 clone 的 console 目录执行 `npm install && npm run deploy`，保留现有登录和仓库指向；或一次性配置该 Worker 的专用 Git 自动构建（权限需核实）。尚未部署，不能声称新网页已上线。
 - 另发现公开 digest workflow 状态 active，但截至此次查询无 schedule 运行记录；私人 status 最近扫描及日报时间均为 2026-12-03 16:07:19 +08:00，最近周报 2026-12-01 12:57:13 +08:00。连接器不支持读取该 Actions variable endpoint；无法重新验证 DIGEST_PRODUCTION_ENABLED 或判断无定时事件的确切原因。之前用户已设置 true 的记录不等同于本次实测。正式调度及 SMTP 仍需验收，未修改生产配置或调度。下一步优先部署现有 Worker、回读登录和设置，再核查定时任务与正式新版启用；不新增重复发信任务。
 
-## 38. 部署与定时诊断准备（开发中）
+## 38. 部署与定时诊断（2026-12-04）
 
 - 公共源码新增 `console/wrangler.build.jsonc`：现有 Worker 名称、原兼容日期、ASSETS worker-first、keep_vars，不含私有变量或秘密。拟使用公开仓库 main、console 根目录、仅 console/** 构建，npm test 后 Wrangler deploy。现有登录及私人数据指向保持。
 - 将原四个 UTC 检查时段拆成独立 cron 表达式，时刻完全不变，尝试刷新 GitHub 调度登记；无新增发送工作流、生产授权逻辑不变。公开 CI main push 仅输出生产变量是否等于 true（布尔结论，无 Secrets、无私人 checkout），以便验证此前设置。待 CI、构建连接及正式 schedule 验收。
+- PR #10 功能提交 `3585d663af9f3396eb712ba27980c62c66d9de16`，CI 47254129248 成功（287 Python、48 Node，共 335 项；安全检查通过）。main 合并 `d31dfa7075046192477a470bfbe454ebfb481b3c`；合并后 CI 47254235294 同样成功，并在实际运行输出 `Production readiness flag: enabled`，确认当前变量为 true。仍无正式 schedule 运行验收；拆分 cron 为尝试刷新，不保证平台已恢复。
+- Cloudflare 连接公开源码仓库成功，既有 Worker `research-digest-console` 新增生产构建触发器（main、console/**、/console、npm test、`npx wrangler deploy --config wrangler.build.jsonc --keep-vars`，禁用构建缓存）。采用账户已有通用 Workers Builds 授权，不新建 API token、不读取 token 内容，不修改其他项目。首次精确提交构建 `e5dd1f15-65e2-4446-8f47-a91e00de510d` success，2026-12-04 10:48:18 +08:00 部署新版本 `19eefc3e-0e9e-482f-bcc2-1ef3b5e335b1`，100% 流量；回读 ASSETS、OAuth/会话秘密绑定名称及私人 repo owner/name 均正确。原版本 `fe5630dd-baf6-487d-9f40-739fec5d065a` 可用于回退。登录后实际页面与配置保存尚未验收。生产网站 https://research-digest-console.cuitxpsy.workers.dev 。今后公开 main 的 console/** 提交可触发构建，私人仓库仍仅作为数据配置来源，不需持续同步控制台源码。
+- 尚未修改私人订阅或启用新版综述及近期施引策略；先确认调度恢复和登录/设置回读，再切换生产内容。正式期刊分区尚无授权数据。

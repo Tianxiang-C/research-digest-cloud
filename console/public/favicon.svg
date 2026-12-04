@@ -1,6 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Research Digest</title>
-  <rect width="64" height="64" rx="15" fill="#0d6a7a"/>
-  <path d="M13 17h11c5 0 8 2 8 5v30c-2-4-5-5-10-5h-9zM51 17H40c-5 0-8 2-8 5v30c2-4 5-5 10-5h9z" fill="none" stroke="#fff" stroke-width="4" stroke-linejoin="round"/>
-  <path d="M19 26h7m-7 8h7m12-8h7m-7 8h7" stroke="#a9e5df" stroke-width="3" stroke-linecap="round"/>
+  <rect width="64" height="64" rx="14" fill="#4338ca"/>
+  <path d="M16 12h20l10 10v19H16z" fill="#fff"/>
+  <path d="M36 12v10h10" fill="#c7d2fe"/>
+  <path d="M23 24h9m-9 7h12" fill="none" stroke="#4338ca" stroke-width="3.5" stroke-linecap="round"/>
+  <circle cx="40" cy="40" r="10" fill="#4338ca" stroke="#fff" stroke-width="4.5"/>
+  <path d="m47 47 9 9" stroke="#fff" stroke-width="5" stroke-linecap="round"/>
 </svg>

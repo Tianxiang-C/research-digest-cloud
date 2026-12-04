@@ -41,3 +41,7 @@ npm test
 ## 长期开发与交接
 
 每次开始新开发对话，先阅读 [AGENTS.md](AGENTS.md) 和 [PROJECT_STATE.md](PROJECT_STATE.md)，结合本 README、最新提交及测试/部署记录确定实际状态。重要功能、版本、部署和技术决策完成后同步更新状态文档；不要依赖单一聊天历史。迁移期间另读 [docs/MIGRATION.md](docs/MIGRATION.md)。
+
+### 受控的免手动编辑预览
+
+受信任的 `main` 分支上仅变更 `.github/editorial-preview-request.txt` 可启动无邮件 `preview-editorial`。该文件只保存无敏感信息的请求序号，不读取文件内容作命令，不接受任意运行模式。此入口禁用生产授权、不提供 SMTP 凭据，仅将报告及 AI 缓存写入私人仓库；普通代码提交、PR、其他分支不会通过此入口执行预览。原定时任务与手动触发入口保留。仅对用户明确要求的试读提交一次请求。

@@ -1,6 +1,9 @@
 name: Personal Academic Digest (isolated public runner)
 
 on:
+  push:
+    branches: [main]
+    paths: ['.github/editorial-preview-request.txt']
   schedule:
     # UTC: 01:37,02:37,06:37,14:37 = China/SG 09:37,10:37,14:37,22:37
     # All scheduled jobs are SKIPPED until the migration-ready repository
@@ -24,16 +27,21 @@ concurrency:
 
 jobs:
   digest:
-    if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || vars.DIGEST_PRODUCTION_ENABLED == 'true') }}
+    if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && vars.DIGEST_PRODUCTION_ENABLED == 'true')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - name: Protect production and require private checkout credentials
         env:
-          RUN_MODE: ${{ github.event_name == 'schedule' && 'auto' || inputs.mode }}
-          PRODUCTION_ENABLED: ${{ vars.DIGEST_PRODUCTION_ENABLED }}
+          RUN_MODE: ${{ github.event_name == 'push' && 'preview-editorial' || github.event_name == 'schedule' && 'auto' || inputs.mode }}
+          PRODUCTION_ENABLED: ${{ github.event_name != 'push' && vars.DIGEST_PRODUCTION_ENABLED || 'false' }}
           PRIVATE_TOKEN: ${{ secrets.DIGEST_PRIVATE_REPO_TOKEN }}
+          TRIGGER_EVENT: ${{ github.event_name }}
         run: |
+          if [ "$TRIGGER_EVENT" = push ] && [ "$RUN_MODE" != preview-editorial ]; then
+            echo "Commit-triggered runs are editorial preview only."
+            exit 1
+          fi
           if [ -z "$PRIVATE_TOKEN" ]; then
             echo "Private data checkout is not authorized. Configure repository secret DIGEST_PRIVATE_REPO_TOKEN."
             exit 1
@@ -71,8 +79,8 @@ jobs:
         id: execute
         working-directory: public-src
         env:
-          RUN_MODE: ${{ github.event_name == 'schedule' && 'auto' || inputs.mode }}
-          PRODUCTION_ENABLED: ${{ vars.DIGEST_PRODUCTION_ENABLED }}
+          RUN_MODE: ${{ github.event_name == 'push' && 'preview-editorial' || github.event_name == 'schedule' && 'auto' || inputs.mode }}
+          PRODUCTION_ENABLED: ${{ github.event_name != 'push' && vars.DIGEST_PRODUCTION_ENABLED || 'false' }}
           OPENALEX_API_KEY: ${{ secrets.OPENALEX_API_KEY }}
           SPRINGER_OPENACCESS_API_KEY: ${{ secrets.SPRINGER_OPENACCESS_API_KEY }}
           OPENALEX_EMAIL: ${{ secrets.OPENALEX_EMAIL }}
@@ -82,12 +90,12 @@ jobs:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           AI_PROVIDER: ${{ vars.AI_PROVIDER }}
           AI_MODEL: ${{ vars.AI_MODEL }}
-          SMTP_HOST: ${{ secrets.SMTP_HOST }}
-          SMTP_PORT: ${{ secrets.SMTP_PORT }}
-          SMTP_USER: ${{ secrets.SMTP_USER }}
-          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
-          EMAIL_FROM: ${{ secrets.EMAIL_FROM }}
-          EMAIL_TO: ${{ secrets.EMAIL_TO }}
+          SMTP_HOST: ${{ github.event_name != 'push' && secrets.SMTP_HOST || '' }}
+          SMTP_PORT: ${{ github.event_name != 'push' && secrets.SMTP_PORT || '' }}
+          SMTP_USER: ${{ github.event_name != 'push' && secrets.SMTP_USER || '' }}
+          SMTP_PASSWORD: ${{ github.event_name != 'push' && secrets.SMTP_PASSWORD || '' }}
+          EMAIL_FROM: ${{ github.event_name != 'push' && secrets.EMAIL_FROM || '' }}
+          EMAIL_TO: ${{ github.event_name != 'push' && secrets.EMAIL_TO || '' }}
         run: |
           if [ "$PRODUCTION_ENABLED" = true ]; then
             python scripts/public_digest_runtime.py --mode "$RUN_MODE" --private-data ../private-data --production-enabled
@@ -100,4 +108,4 @@ jobs:
         if: ${{ always() && steps.private_checkout.outcome == 'success' }}
         working-directory: private-data
         run: |
-          python ../public-src/scripts/persist_private_state.py --mode digest --private-data .
+          python ../public-src/scripts/persist_private_state.py --mode "${{ github.event_name == 'push' && 'preview' || 'digest' }}" --private-data .

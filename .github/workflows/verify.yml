@@ -22,6 +22,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      - name: Report production readiness flag only (no private data or secrets)
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        env:
+          PRODUCTION_READY: ${{ vars.DIGEST_PRODUCTION_ENABLED == 'true' }}
+        run: |
+          if [ "$PRODUCTION_READY" = true ]; then
+            echo "Production readiness flag: enabled"
+          else
+            echo "Production readiness flag: not enabled"
+          fi
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false

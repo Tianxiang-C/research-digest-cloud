@@ -245,3 +245,8 @@
 - Cloudflare 已核实既有 `research-digest-console` Worker 及原 GitHub OAuth、ASSETS、私人仓库配置绑定存在；当前版本 `fe5630dd-baf6-487d-9f40-739fec5d065a`，100% 流量。按 Worker tag 查询无 Workers Builds 触发器。未改 Worker、认证、密钥或连接权限；无可直接调用的现有部署链路，暂不使用其他项目的构建令牌或尝试绕过静态资源上传认证。
 - 原私人仓库 4 个控制台文件与公开迁移基线逐一比对一致后，将已验收的 `console/public/app.js`、`console/public/index.html`、`console/src/schema.mjs`、`console/tests/schema.test.mjs` 同步到私人 main 提交 `ce3533db1491649ad46678b6e482424540e4c397`（仅此四文件）。原私人 wrangler.jsonc、订阅、数据、缓存、密钥均未改。可由现有私仓本地 clone 的 console 目录执行 `npm install && npm run deploy`，保留现有登录和仓库指向；或一次性配置该 Worker 的专用 Git 自动构建（权限需核实）。尚未部署，不能声称新网页已上线。
 - 另发现公开 digest workflow 状态 active，但截至此次查询无 schedule 运行记录；私人 status 最近扫描及日报时间均为 2026-12-03 16:07:19 +08:00，最近周报 2026-12-01 12:57:13 +08:00。连接器不支持读取该 Actions variable endpoint；无法重新验证 DIGEST_PRODUCTION_ENABLED 或判断无定时事件的确切原因。之前用户已设置 true 的记录不等同于本次实测。正式调度及 SMTP 仍需验收，未修改生产配置或调度。下一步优先部署现有 Worker、回读登录和设置，再核查定时任务与正式新版启用；不新增重复发信任务。
+
+## 38. 部署与定时诊断准备（开发中）
+
+- 公共源码新增 `console/wrangler.build.jsonc`：现有 Worker 名称、原兼容日期、ASSETS worker-first、keep_vars，不含私有变量或秘密。拟使用公开仓库 main、console 根目录、仅 console/** 构建，npm test 后 Wrangler deploy。现有登录及私人数据指向保持。
+- 将原四个 UTC 检查时段拆成独立 cron 表达式，时刻完全不变，尝试刷新 GitHub 调度登记；无新增发送工作流、生产授权逻辑不变。公开 CI main push 仅输出生产变量是否等于 true（布尔结论，无 Secrets、无私人 checkout），以便验证此前设置。待 CI、构建连接及正式 schedule 验收。

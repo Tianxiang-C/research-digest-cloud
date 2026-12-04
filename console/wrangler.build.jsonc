@@ -1,0 +1,11 @@
+{
+  "name": "research-digest-console",
+  "main": "src/worker.mjs",
+  "compatibility_date": "2026-11-21",
+  "keep_vars": true,
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  }
+}

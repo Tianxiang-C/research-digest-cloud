@@ -92,3 +92,30 @@ def test_citing_preview_has_no_smtp_or_production_permission():
     assert "--production-enabled" not in workflow
     assert "persist_private_state.py --mode preview" in workflow
     assert "pull_request" not in workflow and "workflow_dispatch" not in workflow
+
+
+def test_console_build_config_preserves_existing_runtime_bindings():
+    import json
+    cfg = json.loads((ROOT / "console/wrangler.build.jsonc").read_text("utf-8"))
+    assert cfg == {
+        "name": "research-digest-console", "main": "src/worker.mjs",
+        "compatibility_date": "2026-11-21", "keep_vars": True,
+        "assets": {"directory": "./public", "binding": "ASSETS", "run_worker_first": True},
+    }
+
+
+def test_production_readiness_diagnostic_does_not_access_secrets():
+    import yaml
+    wf = yaml.safe_load((ROOT / ".github/workflows/verify.yml").read_text("utf-8"))
+    step = wf["jobs"]["verify"]["steps"][0]
+    assert step["if"] == "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}"
+    assert step["env"] == {"PRODUCTION_READY": "${{ vars.DIGEST_PRODUCTION_ENABLED == 'true' }}"}
+    assert "secrets." not in str(step)
+    assert "Production readiness flag: enabled" in step["run"]
+    assert "Production readiness flag: not enabled" in step["run"]
+
+
+def test_schedule_refresh_preserves_original_four_check_times():
+    import yaml
+    wf = yaml.safe_load((ROOT / ".github/workflows/digest.yml").read_text("utf-8"))
+    assert wf[True]["schedule"] == [{"cron": f"37 {hour} * * *"} for hour in (1,2,6,14)]

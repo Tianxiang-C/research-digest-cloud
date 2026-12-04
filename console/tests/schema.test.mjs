@@ -502,9 +502,10 @@ test("console has a local branded favicon matching the header", async () => {
   const {readFileSync}=await import("node:fs");
   const html=readFileSync(new URL("../public/index.html",import.meta.url),"utf8");
   const svg=readFileSync(new URL("../public/favicon.svg",import.meta.url),"utf8");
-  assert.ok(html.includes('rel="icon" type="image/svg+xml" href="/favicon.svg?v=1"'));
-  assert.ok(html.includes('src="/favicon.svg?v=1"'));
+  assert.ok(html.includes('rel="icon" type="image/svg+xml" href="/favicon.svg?v=2"'));
+  assert.ok(html.includes('src="/favicon.svg?v=2"'));
   assert.ok(svg.includes('viewBox="0 0 64 64"'));
-  assert.ok(svg.includes('#0d6a7a'));
+  assert.ok(svg.includes('#4338ca'));
+  assert.match(svg, /<circle /);
   assert.doesNotMatch(svg,/<script|<image|<foreignObject|onload=/i);
 });

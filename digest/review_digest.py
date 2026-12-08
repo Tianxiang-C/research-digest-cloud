@@ -51,11 +51,18 @@ def prepare(sections: list[tuple]) -> tuple[list[dict], list[dict]]:
     papers, events, positions = [], [], {}
     for _, sources, analysis in sections:
         notes = {a["key"]: a for a in analysis.get("papers", [])}
+        source_material = analysis.get("_source_material") or {}
         for source in sources:
             if source.get("record_type") == "citation_growth":
                 events.append(source)
                 continue
             p = as_article(source)
+            transient = source_material.get(source["key"]) or {}
+            if transient:
+                p["_ai_abstract"] = transient.get("abstract") or p.get("abstract") or ""
+                p["_ai_fulltext"] = transient.get("_ai_fulltext") or ""
+                p["_ai_evidence_level"] = transient.get("_ai_evidence_level") or ""
+                p["_ai_fulltext_url"] = transient.get("_ai_fulltext_url") or ""
             note = notes.get(source["key"])
             context = []
             if source.get("record_type") == "citing_work":
@@ -67,6 +74,11 @@ def prepare(sections: list[tuple]) -> tuple[list[dict], list[dict]]:
                 old["contexts"] = list(dict.fromkeys(old["contexts"] + context))
                 if not old["paper"].get("abstract") and p.get("abstract"):
                     old["paper"] = p
+                if not old["paper"].get("_ai_fulltext") and p.get("_ai_fulltext"):
+                    old["paper"]["_ai_abstract"] = p.get("_ai_abstract") or p.get("abstract") or ""
+                    old["paper"]["_ai_fulltext"] = p["_ai_fulltext"]
+                    old["paper"]["_ai_evidence_level"] = p.get("_ai_evidence_level") or ""
+                    old["paper"]["_ai_fulltext_url"] = p.get("_ai_fulltext_url") or ""
                 if note and not old["note"]:
                     old["note"] = note
                 continue

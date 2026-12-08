@@ -113,9 +113,11 @@ def test_openalex_throttle_classifies_without_waiting(monkeypatch, code, body, k
 
 def test_openalex_http_adapter_does_not_retry_429():
     client = session()
-    retry = client.adapters["https://api.openalex.org/"].max_retries
-    assert 429 not in retry.status_forcelist
-    assert retry.total == 2
+    for prefix in ("https://api.openalex.org/",
+                   "https://content.openalex.org/"):
+        retry = client.adapters[prefix].max_retries
+        assert 429 not in retry.status_forcelist
+        assert retry.total == 2
 
 
 def test_quota_failure_restores_state_and_does_not_mark_scan_complete(monkeypatch, tmp_path):

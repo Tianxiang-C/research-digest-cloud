@@ -339,7 +339,6 @@ def synthesize_issue(items: list[dict], cfg: dict, *, use_ai: bool) -> tuple[lis
     if len(items) <= 15 and paragraph > 1 and stats["attempts"] < 12 and time.monotonic() < deadline:
         used = {r for row in rows for r in row["refs"]}
         polished_items = [x for x in supported if x["ref"] in used]
-        original_chars = sum(len(row["text"]) for row in rows)
         polish_prompt = ("将已核验的主题段落编辑为连贯精简的整期综述。"
                          "必须进行实质编辑：优先合并同一主题内重复背景和方法，比较研究发现的方向、相同点与差异。"
                          "不要逐篇改写成一篇论文一句话；若研究之间没有真实共同点，保持独立主题段落。"
@@ -349,14 +348,12 @@ def synthesize_issue(items: list[dict], cfg: dict, *, use_ai: bool) -> tuple[lis
         def check_polish(raw):
             result = validate(raw, polished_items)
             updated = [row for group in result["paragraphs"] for row in group["sentences"]]
-            updated_chars = sum(len(row["text"]) for row in updated)
             original_multi = sum(1 for row in rows if len(row["refs"]) > 1)
             updated_multi = sum(1 for row in updated if len(row["refs"]) > 1)
             required_reduction = max(1, (len(rows) + 9) // 10)
             sentence_reduction = len(updated) <= len(rows) - required_reduction
-            length_reduction = updated_chars <= int(original_chars * 0.85)
             cross_paper_gain = updated_multi > original_multi
-            if not (sentence_reduction or length_reduction or cross_paper_gain):
+            if not (sentence_reduction or cross_paper_gain):
                 raise ValueError("整期润色未形成实质整合")
             return result
         result = request(SYSTEM, polish_prompt, check_polish, 3000)

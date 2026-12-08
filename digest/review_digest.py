@@ -106,7 +106,7 @@ def _source_material(item: dict) -> tuple[str, str, str]:
     paper = item.get("paper") or {}
     abstract = str(paper.get("_ai_abstract") or paper.get("abstract") or "")[:4000]
     fulltext = str(paper.get("_ai_fulltext") or "")[:8000]
-    combined = "\\n".join(part for part in (abstract, fulltext) if part)
+    combined = "\n".join(part for part in (abstract, fulltext) if part)
     return abstract, fulltext, combined
 
 

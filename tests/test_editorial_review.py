@@ -46,11 +46,11 @@ def test_merge_citing_work_with_same_doi_and_preserve_context():
 def test_review_rejects_invented_or_omitted_ids():
     items = [{"ref":"R1","note":{"summary":"研究关注身体意象","evidence_level":"摘要级"}},
              {"ref":"R2","note":{"summary":"研究关注进食行为","evidence_level":"摘要级"}}]
-    valid = {"paragraphs":[{"sentences":[{"text":"现有研究关注身体意象和进食行为","refs":["R1","R2"]}]}]}
+    valid = {"paragraphs":[{"sentences":[{"text":"现有研究均发现身体意象与进食行为存在相关关系","refs":["R1","R2"]}]}]}
     assert review.validate(json.dumps(valid), items) == valid
     for refs in [["R1"],["R1","R3"]]:
         with pytest.raises(ValueError):
-            review.validate(json.dumps({"paragraphs":[{"sentences":[{"text":"现有研究关注身体意象和进食行为","refs":refs}]}]}),items)
+            review.validate(json.dumps({"paragraphs":[{"sentences":[{"text":"现有研究均发现身体意象与进食行为存在相关关系","refs":refs}]}]}),items)
 
 
 def test_reference_only_fallback_is_honest_and_one_bibliography():
@@ -95,14 +95,14 @@ def test_daily_review_uses_real_citing_papers_and_one_global_summary(monkeypatch
                            "evidence_level":"摘要级"} for p in papers]}
     monkeypatch.setattr(daily_ai,"summarize_daily",notes)
     def synth(system,prompt,cfg,**kwargs):
-        return kwargs["validate"](json.dumps({"paragraphs":[{"sentences":[{"text":"这些研究共同关注身体意象",
+        return kwargs["validate"](json.dumps({"paragraphs":[{"sentences":[{"text":"这些研究共同发现身体意象与进食行为存在相关关系",
                                                              "refs":["R1","R2"]}]}]}))
     monkeypatch.setattr(review,"generate",synth)
     h,m=dual.render_daily(chosen,subs,datetime(2026,1,1),cfg["settings"],
                           dual.options(cfg["settings"]),cfg=cfg,use_ai=True)
     assert len(calls)==1 and len(calls[0])==2
     assert all(p.get("record_type")!="citing_work" for p in calls[0])
-    assert "这些研究共同关注身体意象" in m
+    assert "这些研究共同发现身体意象与进食行为存在相关关系" in m
     assert "Prior work" in m and "发表时间可能更早" in m
     assert m.count("## 参考文献（APA 7）")==1
     assert "APA Topic A" in m and "APA Topic B" in m
@@ -274,7 +274,7 @@ def test_theme_group_failure_preserves_successful_group(monkeypatch):
         refs=[x["ref"] for x in material]
         if "R5" in refs:
             raise RuntimeError("synthetic transport error")
-        rows=[{"text":"研究共同关注身体意象问题","refs":refs[i:i+4]}
+        rows=[{"text":"研究发现身体意象与进食行为存在相关关系","refs":refs[i:i+4]}
               for i in range(0,len(refs),4)]
         return kwargs["validate"](json.dumps({"paragraphs":[{"sentences":rows}]}))
     monkeypatch.setattr(review,"generate",fake)
@@ -295,7 +295,7 @@ def test_review_diagnostics_does_not_include_provider_message(monkeypatch):
          "note":{"summary":"研究关注身体意象","evidence_level":"摘要级"},"contexts":[]},
     ]
     def fake(*args,**kwargs):
-        kwargs["validate"]('{"paragraphs":[{"sentences":[{"text":"研究关注身体意象问题","refs":["R999"]}]}]}')
+        kwargs["validate"]('{"paragraphs":[{"sentences":[{"text":"研究发现身体意象与进食行为存在相关关系","refs":["R999"]}]}]}')
     monkeypatch.setattr(review,"generate",fake)
     cfg={}
     rows,ok=review.synthesize_issue(items,cfg,use_ai=True)
@@ -391,6 +391,20 @@ def test_review_validator_requires_cross_reference_for_multi_paper_group():
                            require_cross_reference=True)==synthesized
 
 
+def test_review_validator_rejects_method_only_multi_reference_sentence():
+    items=[
+        {"ref":"R1","paper":{"key":"a","abstract":"The study used RI-CLPM to examine depression and eating behavior."},
+         "note":{"summary":"抑郁症状预测后续情绪性进食增加","evidence_level":"摘要级"},"contexts":[]},
+        {"ref":"R2","paper":{"key":"b","abstract":"The study used RI-CLPM to examine activity and emotional eating."},
+         "note":{"summary":"身体活动预测后续情绪性进食下降","evidence_level":"摘要级"},"contexts":[]},
+    ]
+    method_only={"paragraphs":[{"sentences":[
+        {"text":"两项研究均采用随机截距交叉滞后面板模型分析纵向数据。","refs":["R1","R2"]}
+    ]}]}
+    with pytest.raises(ValueError,match="未呈现研究发现"):
+        review.validate(json.dumps(method_only,ensure_ascii=False),items)
+
+
 def test_polish_failure_keeps_verified_groups(monkeypatch):
     items=[{"ref":f"R{i}","paper":{"key":str(i),"title":"Topic"},
             "note":{"summary":"研究关注身体意象","evidence_level":"摘要级"},
@@ -425,7 +439,7 @@ def test_polish_accepts_shorter_complete_rewrite(monkeypatch):
         if prompt.startswith("将已核验"):
             refs=[x["ref"] for x in items]
             return kwargs["validate"](json.dumps({"paragraphs":[{"sentences":[
-                {"text":"研究关注身体意象问题","refs":refs[i:i+4]}
+                {"text":"研究发现身体意象与进食行为存在相关关系","refs":refs[i:i+4]}
                 for i in range(0,len(refs),4)]}]}))
         refs=[x["ref"] for x in json.loads(prompt.split("\n",1)[1])]
         return kwargs["validate"](json.dumps({"paragraphs":[{"sentences":[
@@ -544,7 +558,7 @@ def test_final_polish_cannot_be_accepted_when_it_only_shortens_existing_synthesi
             return kwargs["validate"](json.dumps(shortened, ensure_ascii=False))
         refs = [x["ref"] for x in payload]
         paired = {"paragraphs": [{"sentences": [
-            {"text": "两项研究共同考察一个研究问题。", "refs": refs}
+            {"text": "两项研究均发现身体意象与进食行为存在相关关系。", "refs": refs}
         ]}]}
         return kwargs["validate"](json.dumps(paired, ensure_ascii=False))
 

@@ -112,7 +112,7 @@ def validate(raw: str, items: list[dict]) -> dict:
         raise ValueError("综述字段错误")
     groups = data["paragraphs"]
     by_ref = {x["ref"]: x for x in items}
-    max_groups = 1 if len(items) <= 4 else 6
+    max_groups = 1 if len(items) <= 2 else min(6, len(items))
     if not isinstance(groups, list) or not 1 <= len(groups) <= max_groups:
         raise ValueError("综述段落数量错误")
     seen, count = set(), 0
@@ -349,14 +349,12 @@ def synthesize_issue(items: list[dict], cfg: dict, *, use_ai: bool) -> tuple[lis
         def check_polish(raw):
             result = validate(raw, polished_items)
             updated = [row for group in result["paragraphs"] for row in group["sentences"]]
-            updated_chars = sum(len(row["text"]) for row in updated)
             original_multi = sum(1 for row in rows if len(row["refs"]) > 1)
             updated_multi = sum(1 for row in updated if len(row["refs"]) > 1)
             required_reduction = max(1, (len(rows) + 9) // 10)
             sentence_reduction = len(updated) <= len(rows) - required_reduction
-            length_reduction = updated_chars <= int(original_chars * 0.90)
             cross_paper_gain = updated_multi > original_multi
-            if not (sentence_reduction or length_reduction or cross_paper_gain):
+            if not (sentence_reduction or cross_paper_gain):
                 raise ValueError("整期润色未形成实质整合")
             return result
         result = request(SYSTEM, polish_prompt, check_polish, 3000)

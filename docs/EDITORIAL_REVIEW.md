@@ -38,6 +38,6 @@ Editorial mode now passes the complete abstract (up to 4,000 characters) and a l
 
 Before grouping or synthesizing, a separate verifier checks every usable draft note against that paper's own source. It must return one or more verbatim source sentences covering the supported findings or showing the contradiction; the application checks each quotation against that paper's supplied source. Contradicted, uncertain, unquotable, or verifier-unavailable notes are withheld from synthesis. The audit is fail-closed in editorial mode only.
 
-Source excerpts and verifier quotations remain in memory for the current run. They are not written to public logs, reports, persistent state, or AI checkpoints. Per-paper checkpoints continue to contain only the validated summary output. Synthesis receives the source excerpt as well as the draft note and treats the source as authoritative.
+Source excerpts and verifier quotations remain in memory for the current run. They are not written to public logs, reports, persistent state, or AI checkpoints. Per-paper checkpoints continue to contain only the validated summary output. Synthesis receives the source excerpt as well as the draft note and treats the source as authoritative. Every multi-reference synthesis sentence then receives a separate cross-reference audit: each cited paper must individually support the shared claim, and shared method alone is not a valid basis for grouping. Unsupported sentences cause the group to split or fall back to independent summaries.
 
 

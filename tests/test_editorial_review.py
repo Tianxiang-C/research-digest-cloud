@@ -253,7 +253,7 @@ def test_editorial_daily_splits_failed_batch_and_keeps_other_notes(monkeypatch):
 
 def test_theme_grouping_keeps_exact_reference_coverage():
     items=[{"ref":f"R{i}"} for i in range(1,10)]
-    valid={"groups":[["R1","R2","R3","R4"],["R5","R6","R7","R8","R9"]]}
+    valid={"groups":[["R1","R2","R3","R4"],["R5","R6","R7","R8"],["R9"]]}
     assert review.validate_groups(json.dumps(valid),items)==valid
     for groups in [[["R1"]], [["R1","R1"],["R2","R3","R4","R5","R6","R7","R8","R9"]],
                    [[x["ref"] for x in items]]]:
@@ -269,7 +269,7 @@ def test_theme_group_failure_preserves_successful_group(monkeypatch):
     def fake(system,prompt,cfg,**kwargs):
         if system==review.GROUP_SYSTEM:
             return kwargs["validate"](json.dumps({"groups":[["R1","R2","R3","R4"],
-                                                    ["R5","R6","R7","R8","R9"]]}))
+                                                    ["R5","R6","R7","R8"],["R9"]]}))
         material=json.loads(prompt.split("\n",1)[1])
         refs=[x["ref"] for x in material]
         if "R5" in refs:
@@ -281,20 +281,24 @@ def test_theme_group_failure_preserves_successful_group(monkeypatch):
     rows,ok=review.synthesize_issue(items,cfg,use_ai=True)
     assert ok
     assert {r for row in rows for r in row["refs"]}=={x["ref"] for x in items}
-    assert cfg["_review_diagnostics"]["integrated"]==8
-    assert cfg["_review_diagnostics"]["failed_groups"]==1
-    assert cfg["_review_diagnostics"]["retained_findings"]==1
+    assert cfg["_review_diagnostics"]["integrated"]==6
+    assert cfg["_review_diagnostics"]["singleton_groups"]==3
+    assert cfg["_review_diagnostics"]["retained_findings"]==3
     assert any(row.get("retained") and row["refs"]==["R5"] for row in rows)
 
 
 def test_review_diagnostics_does_not_include_provider_message(monkeypatch):
-    item={"ref":"R1","paper":{"key":"p","title":"Test"},
-          "note":{"summary":"研究关注身体意象","evidence_level":"摘要级"},"contexts":[]}
+    items=[
+        {"ref":"R1","paper":{"key":"p1","title":"Test one"},
+         "note":{"summary":"研究关注身体意象","evidence_level":"摘要级"},"contexts":[]},
+        {"ref":"R2","paper":{"key":"p2","title":"Test two"},
+         "note":{"summary":"研究关注身体意象","evidence_level":"摘要级"},"contexts":[]},
+    ]
     def fake(*args,**kwargs):
         kwargs["validate"]('{"paragraphs":[{"sentences":[{"text":"研究关注身体意象问题","refs":["R999"]}]}]}')
     monkeypatch.setattr(review,"generate",fake)
     cfg={}
-    rows,ok=review.synthesize_issue([item],cfg,use_ai=True)
+    rows,ok=review.synthesize_issue(items,cfg,use_ai=True)
     assert not ok and rows
     assert cfg["_review_diagnostics"]["errors"]=={"references":1}
     assert "R999" not in json.dumps(cfg["_review_diagnostics"])
@@ -373,10 +377,10 @@ def test_review_validator_requires_cross_reference_for_multi_paper_group():
         {"ref":"R2","paper":{"key":"b","abstract":"Physical activity predicted lower emotional eating."},
          "note":{"summary":"体力活动预测后续情绪性进食下降","evidence_level":"摘要级"},"contexts":[]},
     ]
-    paper_by_paper={"paragraphs":[
-        {"sentences":[{"text":"体力活动预测后续情绪性进食下降。","refs":["R1"]}]},
-        {"sentences":[{"text":"体力活动预测后续情绪性进食下降。","refs":["R2"]}]},
-    ]}
+    paper_by_paper={"paragraphs":[{"sentences":[
+        {"text":"体力活动预测后续情绪性进食下降。","refs":["R1"]},
+        {"text":"体力活动预测后续情绪性进食下降。","refs":["R2"]},
+    ]}]}
     with pytest.raises(ValueError,match="跨文献综合句"):
         review.validate(json.dumps(paper_by_paper,ensure_ascii=False),items,
                         require_cross_reference=True)

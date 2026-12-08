@@ -367,7 +367,16 @@ def render_weekly(chosen: dict[str, list[dict]], subs: list[dict],
             copy["delivered_to"] = {}
             synthetic["papers"][copy["paper"]["key"]] = copy
     count = int(options(cfg["settings"])["weekly_max_detailed_papers"])
-    config = deepcopy(cfg)
+    # The runtime owns the process-wide OpenAlex budget and CountingSession.
+    # Keep that exact object shared with the caller so weekly AI retrieval is
+    # included in the same budget and usage report as scanning/daily retrieval.
+    runtime = cfg.get("_oa_runtime")
+    source_config = ({key: value for key, value in cfg.items()
+                      if key != "_oa_runtime"}
+                     if runtime is not None else cfg)
+    config = deepcopy(source_config)
+    if runtime is not None:
+        config["_oa_runtime"] = runtime
     config["settings"]["save_reports"] = False
     config["settings"]["max_detailed_papers"] = count
     config["settings"]["max_records_per_digest"] = count

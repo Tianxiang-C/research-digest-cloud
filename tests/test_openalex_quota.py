@@ -181,3 +181,57 @@ def test_long_throttle_wait_is_not_followed(monkeypatch):
     with pytest.raises(OpenAlexRetryLater):
         client.request("GET", "https://api.openalex.org/works")
     assert len(calls) == 1
+
+def test_counting_session_tracks_openalex_metadata_and_content_cost(monkeypatch):
+    responses = [
+        DummyResponse(200, {"meta": {"cost_usd": 0.001}, "results": []}),
+        DummyResponse(200, {"content": "not retained"}),
+        DummyResponse(404, {"error": "not found"}),
+    ]
+    monkeypatch.setattr(
+        requests.Session, "request",
+        lambda self, *args, **kwargs: responses.pop(0))
+    client = CountingSession()
+    client.get("https://api.openalex.org/works", params={"api_key": KEY})
+    client.get("https://content.openalex.org/works/W123.pdf",
+               params={"api_key": KEY})
+    client.get("https://content.openalex.org/works/W404.pdf",
+               params={"api_key": KEY})
+    assert client.api_counts["OpenAlex"] == 1
+    assert client.api_counts["OpenAlex content"] == 2
+    assert client.openalex_content_files == 1
+    assert client.api_costs_usd["OpenAlex metadata"] == 0.001
+    assert client.api_costs_usd["OpenAlex content"] == 0.01
+
+
+def test_private_openalex_usage_report_contains_aggregate_only(monkeypatch, tmp_path):
+    from collections import Counter
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from digest.openalex_quota import persist_openalex_usage
+
+    before = {
+        "key_status": "verified", "daily_budget_usd": 1.0,
+        "daily_used_usd": 0.20, "daily_remaining_usd": 0.80,
+        "resets_at": "2026-12-09T00:00:00Z",
+        "usage_percent": 20.0, "warning_level": "normal",
+    }
+    after = {**before, "daily_used_usd": 0.211, "daily_remaining_usd": 0.789}
+    monkeypatch.setattr("digest.openalex_quota.check_openalex_quota",
+                        lambda: after)
+    http = type("HTTP", (), {
+        "api_counts": Counter({"OpenAlex": 1, "OpenAlex content": 1}),
+        "api_costs_usd": Counter({
+            "OpenAlex metadata": 0.001, "OpenAlex content": 0.01}),
+        "openalex_content_files": 1,
+    })()
+    cfg = {"_oa_runtime": {"quota_before": before, "http": http}}
+    report = persist_openalex_usage(
+        cfg, tmp_path, datetime(2026, 12, 8, 12, 0,
+                                tzinfo=ZoneInfo("Asia/Shanghai")),
+        "preview-editorial")
+    saved = (tmp_path / "openalex-usage-latest.json").read_text()
+    assert report["account_daily_usage"]["delta_usd"] == 0.011
+    assert report["openalex_content_files"] == 1
+    assert "api_key" not in saved and KEY not in saved
+    assert "paper" not in saved.lower() and "doi" not in saved.lower()

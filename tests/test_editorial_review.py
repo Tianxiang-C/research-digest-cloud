@@ -625,8 +625,8 @@ def test_independent_source_audit_rejects_model_specific_path_and_significance_e
         payload = json.loads(prompt)
         assert len(payload["papers"]) == 2
         return kwargs["validate"](json.dumps({"papers": [
-            {"ref": "R1", "status": "contradicted", "evidence": kim_quote},
-            {"ref": "R2", "status": "contradicted", "evidence": zhou_quote},
+            {"ref": "R1", "status": "contradicted", "evidence": [kim_quote]},
+            {"ref": "R2", "status": "contradicted", "evidence": [zhou_quote]},
         ]}, ensure_ascii=False))
 
     monkeypatch.setattr(review, "generate", fake_generate)
@@ -651,7 +651,7 @@ def test_independent_source_audit_downgrades_unverifiable_support_quote(monkeypa
 
     def fake_generate(system, prompt, cfg, **kwargs):
         return kwargs["validate"](json.dumps({"papers": [
-            {"ref": "R1", "status": "supported", "evidence": "This quote is not in the source."}
+            {"ref": "R1", "status": "supported", "evidence": ["This quote is not in the source."]}
         ]}, ensure_ascii=False))
 
     monkeypatch.setattr(review, "generate", fake_generate)

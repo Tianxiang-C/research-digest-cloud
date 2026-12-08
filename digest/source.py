@@ -139,6 +139,9 @@ def session() -> requests.Session:
                      status_forcelist=[500, 502, 503, 504],
                      allowed_methods=["GET"], respect_retry_after_header=False)
     s.mount("https://api.openalex.org/", HTTPAdapter(max_retries=oa_retry))
+    # The Content API shares the daily budget; never sleep/retry a 429 until
+    # midnight UTC when its paid allowance has been exhausted.
+    s.mount("https://content.openalex.org/", HTTPAdapter(max_retries=oa_retry))
     mail = env("OPENALEX_EMAIL")
     s.headers["User-Agent"] = (
         f"PersonalResearchDigest/0.1 (mailto:{mail})"

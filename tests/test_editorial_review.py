@@ -391,6 +391,20 @@ def test_review_validator_requires_cross_reference_for_multi_paper_group():
                            require_cross_reference=True)==synthesized
 
 
+def test_review_validator_rejects_method_only_multi_reference_sentence():
+    items=[
+        {"ref":"R1","paper":{"key":"a","abstract":"The study used RI-CLPM to examine depression and eating behavior."},
+         "note":{"summary":"抑郁症状预测后续情绪性进食增加","evidence_level":"摘要级"},"contexts":[]},
+        {"ref":"R2","paper":{"key":"b","abstract":"The study used RI-CLPM to examine activity and emotional eating."},
+         "note":{"summary":"身体活动预测后续情绪性进食下降","evidence_level":"摘要级"},"contexts":[]},
+    ]
+    method_only={"paragraphs":[{"sentences":[
+        {"text":"两项研究均采用随机截距交叉滞后面板模型分析纵向数据。","refs":["R1","R2"]}
+    ]}]}
+    with pytest.raises(ValueError,match="未呈现研究发现"):
+        review.validate(json.dumps(method_only,ensure_ascii=False),items)
+
+
 def test_polish_failure_keeps_verified_groups(monkeypatch):
     items=[{"ref":f"R{i}","paper":{"key":str(i),"title":"Topic"},
             "note":{"summary":"研究关注身体意象","evidence_level":"摘要级"},

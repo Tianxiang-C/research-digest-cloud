@@ -569,3 +569,103 @@ def test_final_polish_cannot_be_accepted_when_it_only_shortens_existing_synthesi
     assert cfg["_review_diagnostics"]["polish"] == "retained_verified_groups"
     assert cfg["_review_diagnostics"]["multi_reference_sentences"] == 3
     assert cfg["_review_diagnostics"]["singleton_summary_sentences"] == 3
+
+
+def test_prepare_carries_ephemeral_oa_source_into_editorial_items_without_mutating_source():
+    key = "doi:10.1234/oa-source"
+    source = {"key": key, "doi": "10.1234/oa-source",
+              "title": "Longitudinal study", "abstract": "Short metadata abstract"}
+    analysis = {
+        "papers": [{"key": key, "summary": "研究报告了纵向关联。",
+                    "evidence_level": "全文节选级"}],
+        "_source_material": {
+            key: {"abstract": "Complete abstract.",
+                  "_ai_fulltext": "[Results] The primary result is reported here.",
+                  "_ai_evidence_level": "全文节选级"},
+        },
+    }
+    items, events = review.prepare([({}, [source], analysis)])
+    assert not events
+    assert items[0]["paper"]["_ai_abstract"] == "Complete abstract."
+    assert "primary result" in items[0]["paper"]["_ai_fulltext"]
+    assert "_ai_fulltext" not in source
+
+
+def test_independent_source_audit_rejects_model_specific_path_and_significance_errors(monkeypatch):
+    kim_quote = (
+        "In the RI-CLPM, perceived weight status showed no prospective "
+        "within-person association with body image (p = .135) or "
+        "depressive symptoms (p = .594)."
+    )
+    zhou_quote = (
+        "Expressive suppression predicted subsequent depressive symptoms "
+        "(β = .066–.072)."
+    )
+    items = [
+        {"ref": "R1", "paper": {"title": "Perceived weight status and body image",
+                                "abstract": kim_quote},
+         "note": {"summary": "韩国青少年的随机截距交叉滞后面板模型显示，"
+                            "感知较重的体重会经由不积极的身体表象预测更高的抑郁症状。",
+                  "evidence_level": "摘要级"}, "contexts": []},
+        {"ref": "R2", "paper": {"title": "Depressive symptoms and expressive suppression",
+                                "abstract": zhou_quote},
+         "note": {"summary": "表达抑制并未显著预测随后的抑郁症状。",
+                  "evidence_level": "全文节选级"}, "contexts": []},
+    ]
+
+    def fake_generate(system, prompt, cfg, **kwargs):
+        assert system == review._SOURCE_AUDIT_SYSTEM
+        payload = json.loads(prompt)
+        assert len(payload["papers"]) == 2
+        return kwargs["validate"](json.dumps({"papers": [
+            {"ref": "R1", "status": "contradicted", "evidence": kim_quote},
+            {"ref": "R2", "status": "contradicted", "evidence": zhou_quote},
+        ]}, ensure_ascii=False))
+
+    monkeypatch.setattr(review, "generate", fake_generate)
+    stats = {"attempts": 0}
+    review._verify_source_notes(
+        items, {"settings": {"dual_delivery": {"review_style": True}}}, stats)
+
+    assert stats["attempts"] == 1
+    assert stats["source_verification"] == {
+        "eligible": 2, "supported": 0, "rejected": 2, "failed": 0}
+    assert all(not review._safe_note(item) for item in items)
+    assert all("独立原文复核" in item["note"]["quality_note"] for item in items)
+
+
+def test_independent_source_audit_downgrades_unverifiable_support_quote(monkeypatch):
+    item = {
+        "ref": "R1",
+        "paper": {"title": "Example", "abstract": "The study found a positive association."},
+        "note": {"summary": "研究发现正向关联。", "evidence_level": "摘要级"},
+        "contexts": [],
+    }
+
+    def fake_generate(system, prompt, cfg, **kwargs):
+        return kwargs["validate"](json.dumps({"papers": [
+            {"ref": "R1", "status": "supported", "evidence": "This quote is not in the source."}
+        ]}, ensure_ascii=False))
+
+    monkeypatch.setattr(review, "generate", fake_generate)
+    stats = {"attempts": 0}
+    review._verify_source_notes(
+        [item], {"settings": {"dual_delivery": {"review_style": True}}}, stats)
+    assert stats["source_verification"]["supported"] == 0
+    assert stats["source_verification"]["rejected"] == 1
+    assert not review._safe_note(item)
+
+
+def test_independent_source_audit_fails_closed_when_verifier_unavailable(monkeypatch):
+    item = {
+        "ref": "R1",
+        "paper": {"title": "Example", "abstract": "The study found a positive association."},
+        "note": {"summary": "研究发现正向关联。", "evidence_level": "摘要级"},
+        "contexts": [],
+    }
+    monkeypatch.setattr(review, "generate", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("offline")))
+    stats = {"attempts": 0}
+    review._verify_source_notes(
+        [item], {"settings": {"dual_delivery": {"review_style": True}}}, stats)
+    assert stats["source_verification"]["failed"] == 1
+    assert not review._safe_note(item)

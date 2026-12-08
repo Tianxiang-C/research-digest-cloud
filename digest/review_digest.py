@@ -552,7 +552,9 @@ def synthesize_issue(items: list[dict], cfg: dict, *, use_ai: bool) -> tuple[lis
         rows.append({"text": text.rstrip("。；"), "refs": [item["ref"]],
                      "paragraph": paragraph, "retained": True})
         stats["retained_findings"] += 1
-    stats["withheld_findings"] = len(withheld)
+    stats["withheld_findings"] = len(withheld) + (
+        (stats.get("source_verification") or {}).get("rejected", 0)
+    )
     synthesized_rows = [row for row in rows if row.get("synthesized")]
     stats["synthesis_sentences"] = len(synthesized_rows)
     stats["multi_reference_sentences"] = sum(1 for row in synthesized_rows if len(row["refs"]) > 1)
@@ -678,6 +680,11 @@ def render_review(sections: list[tuple], now: datetime, cfg: dict, *,
                    f"校验失败 {daily_stats.get('validation_failures',0)}，其他请求失败 {daily_stats.get('provider_failures',0)}；"
                    f"存疑解读重试 {daily_stats.get('recovery_attempted',0)} 篇，恢复 {daily_stats.get('recovered',0)} 篇。")
     if use_ai and diagnostic:
+        source_audit = diagnostic.get("source_verification") or {}
+        if source_audit:
+            ending += (f" 原文独立核验：候选 {source_audit.get('eligible',0)} 篇，"
+                       f"通过 {source_audit.get('supported',0)} 篇，未通过 {source_audit.get('rejected',0)} 篇，"
+                       f"核验失败 {source_audit.get('failed',0)} 篇。")
         reasons = "、".join(f"{k}={v}" for k,v in sorted(diagnostic.get("errors",{}).items())) or "无"
         ending += (f" 综合诊断：{integrated_count}/{diagnostic.get('eligible',0)} 篇可综合论文，"
                    f"主题分组 {diagnostic.get('grouping')}，成功组 {diagnostic.get('successful_groups',0)}，"

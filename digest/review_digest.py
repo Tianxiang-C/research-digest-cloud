@@ -181,6 +181,7 @@ def _verify_source_notes(items: list[dict], cfg: dict, stats: dict) -> None:
     except Exception as exc:
         LOG.warning("整期原文独立核验未完成（%s）", type(exc).__name__)
         audit_stats["failed"] = len(candidates)
+        stats["errors"]["source_verification"] = stats["errors"].get("source_verification", 0) + 1
         statuses = {item["ref"]: "uncertain" for item in candidates}
 
     for item in candidates:
@@ -378,6 +379,9 @@ def synthesize_issue(items: list[dict], cfg: dict, *, use_ai: bool) -> tuple[lis
     missing = [x for x in items if not _safe_note(x)]
     stats["eligible"] = len(supported)
     if not use_ai or not supported:
+        stats["withheld_findings"] = (
+            (stats.get("source_verification") or {}).get("rejected", 0)
+        )
         return _fallback(items), False
     sub = {"name": "本期跨订阅学术综述"}
     cache_enabled = cfg.get("settings", {}).get("ai", {}).get("cache_enabled") is True

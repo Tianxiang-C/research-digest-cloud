@@ -96,8 +96,12 @@ def _statistics(text: str) -> set[tuple[str, str, Decimal, int]]:
 
 
 def _source(paper: dict) -> str:
-    # Read scope: material the model was actually supplied, not all metadata.
-    return (str(paper.get("abstract") or "")[:1500] + "\n"
+    # Read scope: the complete abstract (bounded) plus the OA excerpt supplied
+    # to the model. A 1,500-character cut can remove later null-path results.
+    abstract = paper.get("_ai_abstract")
+    if abstract is None:
+        abstract = str(paper.get("abstract") or "")[:4000]
+    return (str(abstract or "")[:4000] + "\n"
             + str(paper.get("_ai_fulltext") or ""))
 
 

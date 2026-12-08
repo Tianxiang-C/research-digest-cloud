@@ -349,6 +349,7 @@ def synthesize_issue(items: list[dict], cfg: dict, *, use_ai: bool) -> tuple[lis
         def check_polish(raw):
             result = validate(raw, polished_items)
             updated = [row for group in result["paragraphs"] for row in group["sentences"]]
+            updated_chars = sum(len(row["text"]) for row in updated)
             original_multi = sum(1 for row in rows if len(row["refs"]) > 1)
             updated_multi = sum(1 for row in updated if len(row["refs"]) > 1)
             required_reduction = max(1, (len(rows) + 9) // 10)

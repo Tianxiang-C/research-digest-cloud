@@ -312,6 +312,8 @@ def test_runtime_content_budget_is_shared_between_subscription_sections(monkeypa
         return None
     monkeypatch.setattr(fulltext, "read_open_fulltext", stub)
     cfg = settings(max_downloads=1)
+    cfg["_oa_runtime"] = {"quota_before": {
+        "key_status": "verified", "daily_remaining_usd": 1.0}}
     fulltext.prepare_ai_inputs([paper(key="doi:one")], cfg, kind="daily")
     fulltext.prepare_ai_inputs([paper(key="doi:two")], cfg, kind="daily")
     assert seen == [1, 0]

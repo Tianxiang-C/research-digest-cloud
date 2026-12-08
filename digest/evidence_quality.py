@@ -28,6 +28,16 @@ _STAT = re.compile(
     re.I,
 )
 _NEGATION = re.compile(r"(?:并不|不能|无法|不可|未能|没有|尚未|不足以|不能够|不宜|不得)")
+_BIDIRECTIONAL = re.compile(
+    r"双向(?:纵向)?(?:关联|预测|关系|联系|作用|影响)?|互惠(?:关联|关系|预测)?|"
+    r"相互(?:预测|影响|作用)|\\bbidirectional\\b|\\breciprocal\\b|\\btwo[- ]way\\b", re.I)
+_REVERSE_NOT_SIGNIFICANT = re.compile(
+    r"(?:reverse|opposite)\\w*.{0,120}(?:not statistically significant|not significant|"
+    r"non[- ]significant|did not reach significance|no significant association)"
+    r"|(?:not statistically significant|not significant|non[- ]significant|"
+    r"did not reach significance|no significant association).{0,120}(?:reverse|opposite)\\w*"
+    r"|反向.{0,30}(?:未达(?:到)?统计学显著|未达(?:到)?显著|不显著|无统计学意义)"
+    r"|(?:未达(?:到)?统计学显著|未达(?:到)?显著|不显著|无统计学意义).{0,30}反向", re.I)
 _DESIGNS = (
     (re.compile(r"随机对照|随机分配|随机试验|RCT", re.I),
      re.compile(r"randomi[sz]|randomly assigned|随机对照|随机分配|\bRCT\b", re.I)),
@@ -138,7 +148,7 @@ def _clean_chinese(value: str) -> str:
     return text
 
 
-def audit_claim(text: str, paper: dict) -> tuple[str, str]:
+def audit_claim(text: str, paper: dict, *, strict_direction: bool = False) -> tuple[str, str]:
     """Return (safe text, warning), keeping original if no definite risk.
 
     Numeric presence does not establish a correct interpretation, unit,
@@ -154,6 +164,12 @@ def audit_claim(text: str, paper: dict) -> tuple[str, str]:
         if _numeric_values(note) or _NO_SOURCE_FINDINGS.search(note):
             return HIDDEN_TEXT, HIDDEN_NOTE
         return note, ""
+
+    # In editorial mode, do not turn an asymmetric result into a bidirectional
+    # finding when the source explicitly reports a non-significant reverse path.
+    if (strict_direction and _BIDIRECTIONAL.search(note)
+            and _REVERSE_NOT_SIGNIFICANT.search(source)):
+        return HIDDEN_TEXT, HIDDEN_NOTE
 
     # Treat metadata publication year as supported only as bibliographic year.
     available = set(_numeric_values(source + "\n" + str(paper.get("title") or "")))

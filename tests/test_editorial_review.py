@@ -507,7 +507,7 @@ def test_review_validator_allows_up_to_six_distinct_theme_paragraphs():
     assert review.validate(json.dumps(raw, ensure_ascii=False), items) == raw
 
 
-def test_final_polish_cannot_be_accepted_when_it_only_repeats_paper_by_paper_sentences(monkeypatch):
+def test_final_polish_cannot_be_accepted_when_it_only_shortens_existing_synthesis(monkeypatch):
     items = [{
         "ref": f"R{i}",
         "paper": {"key": f"doi:polish-{i}", "title": f"Topic {i}",
@@ -519,7 +519,8 @@ def test_final_polish_cannot_be_accepted_when_it_only_repeats_paper_by_paper_sen
     def fake_generate(system, prompt, cfg, **kwargs):
         if system == review.GROUP_SYSTEM:
             groups = {"groups": [
-                ["R1", "R2", "R3"], ["R4", "R5", "R6"], ["R7", "R8", "R9"]
+                ["R1", "R2"], ["R3", "R4"], ["R5", "R6"],
+                ["R7"], ["R8"], ["R9"]
             ]}
             return kwargs["validate"](json.dumps(groups, ensure_ascii=False))
         payload = json.loads(prompt.split("\n", 1)[1])
@@ -530,23 +531,23 @@ def test_final_polish_cannot_be_accepted_when_it_only_repeats_paper_by_paper_sen
                 by_paragraph.setdefault(row["paragraph"], []).append({
                     "text": row["text"], "refs": row["refs"]
                 })
-            repeated = {"paragraphs": [
+            shortened = {"paragraphs": [
                 {"sentences": [
                     {"text": "研究涉及独立问题。", "refs": row["refs"]}
                     for row in rows
                 ]} for rows in by_paragraph.values()
             ]}
-            return kwargs["validate"](json.dumps(repeated, ensure_ascii=False))
+            return kwargs["validate"](json.dumps(shortened, ensure_ascii=False))
         refs = [x["ref"] for x in payload]
-        repeated = {"paragraphs": [{"sentences": [
-            {"text": "研究考察一个独立研究问题。", "refs": [ref]} for ref in refs
+        paired = {"paragraphs": [{"sentences": [
+            {"text": "两项研究共同考察一个研究问题。", "refs": refs}
         ]}]}
-        return kwargs["validate"](json.dumps(repeated, ensure_ascii=False))
+        return kwargs["validate"](json.dumps(paired, ensure_ascii=False))
 
     monkeypatch.setattr(review, "generate", fake_generate)
     cfg = {}
     rows, integrated = review.synthesize_issue(items, cfg, use_ai=True)
     assert integrated
     assert cfg["_review_diagnostics"]["polish"] == "retained_verified_groups"
-    assert cfg["_review_diagnostics"]["multi_reference_sentences"] == 0
-    assert cfg["_review_diagnostics"]["single_reference_sentences"] == 9
+    assert cfg["_review_diagnostics"]["multi_reference_sentences"] == 3
+    assert cfg["_review_diagnostics"]["singleton_summary_sentences"] == 3

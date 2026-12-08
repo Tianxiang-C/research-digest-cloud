@@ -30,12 +30,12 @@ _STAT = re.compile(
 _NEGATION = re.compile(r"(?:并不|不能|无法|不可|未能|没有|尚未|不足以|不能够|不宜|不得)")
 _BIDIRECTIONAL = re.compile(
     r"双向(?:纵向)?(?:关联|预测|关系|联系|作用|影响)?|互惠(?:关联|关系|预测)?|"
-    r"相互(?:预测|影响|作用)|\\bbidirectional\\b|\\breciprocal\\b|\\btwo[- ]way\\b", re.I)
+    r"相互(?:预测|影响|作用)|\bbidirectional\b|\breciprocal\b|\btwo[- ]way\b", re.I)
 _REVERSE_NOT_SIGNIFICANT = re.compile(
-    r"(?:reverse|opposite)\\w*.{0,120}(?:not statistically significant|not significant|"
+    r"(?:reverse|opposite)\w*.{0,120}(?:not statistically significant|not significant|"
     r"non[- ]significant|did not reach significance|no significant association)"
     r"|(?:not statistically significant|not significant|non[- ]significant|"
-    r"did not reach significance|no significant association).{0,120}(?:reverse|opposite)\\w*"
+    r"did not reach significance|no significant association).{0,120}(?:reverse|opposite)\w*"
     r"|反向.{0,30}(?:未达(?:到)?统计学显著|未达(?:到)?显著|不显著|无统计学意义)"
     r"|(?:未达(?:到)?统计学显著|未达(?:到)?显著|不显著|无统计学意义).{0,30}反向", re.I)
 _DESIGNS = (

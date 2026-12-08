@@ -36,7 +36,7 @@ In review mode prioritize selected papers with core topic title matches, configu
 
 Editorial mode now passes the complete abstract (up to 4,000 characters) and a larger bounded results cue to the single-paper reader. The issue-wide stage receives an ephemeral per-paper hand-off containing the abstract and any legally retrieved OA excerpt (up to 8,000 characters).
 
-Before grouping or synthesizing, a separate verifier checks every usable draft note against that paper's own source. It must return a verbatim source sentence for a supported or contradicted judgment; the application verifies that quotation against the supplied source. Contradicted, uncertain, unquotable, or verifier-unavailable notes are withheld from synthesis. The audit is fail-closed in editorial mode only.
+Before grouping or synthesizing, a separate verifier checks every usable draft note against that paper's own source. It must return one or more verbatim source sentences covering the supported findings or showing the contradiction; the application checks each quotation against that paper's supplied source. Contradicted, uncertain, unquotable, or verifier-unavailable notes are withheld from synthesis. The audit is fail-closed in editorial mode only.
 
 Source excerpts and verifier quotations remain in memory for the current run. They are not written to public logs, reports, persistent state, or AI checkpoints. Per-paper checkpoints continue to contain only the validated summary output. Synthesis receives the source excerpt as well as the draft note and treats the source as authoritative.
 

@@ -102,6 +102,16 @@ def test_daily_review_uses_real_citing_papers_and_one_global_summary(monkeypatch
                  "evidence": ["Sample abstract about body image and eating behaviors."]}
                 for row in payload["papers"]
             ]}, ensure_ascii=False))
+        if system == review._SYNTHESIS_AUDIT_SYSTEM:
+            payload = json.loads(prompt)
+            return kwargs["validate"](json.dumps({"sentences":[
+                {"id": row["id"], "status": "supported",
+                 "evidence_by_ref": {
+                     paper["ref"]: ["Sample abstract about body image and eating behaviors."]
+                     for paper in row["papers"]
+                 }}
+                for row in payload["sentences"]
+            ]}, ensure_ascii=False))
         return kwargs["validate"](json.dumps({"paragraphs":[{"sentences":[{"text":"这些研究共同发现身体意象与进食行为存在相关关系",
                                                              "refs":["R1","R2"]}]}]}))
     monkeypatch.setattr(review,"generate",synth)
@@ -720,3 +730,120 @@ def test_render_daily_forwards_ephemeral_source_material_to_issue_review(monkeyp
     assert result == ("html", "markdown")
     assert captured["analysis"]["_source_material"] == transient
     assert "_ai_fulltext" not in source_paper
+
+
+def test_validate_groups_rejects_shared_method_without_shared_construct():
+    items = [
+        {"ref": "R1",
+         "paper": {
+             "title": "Limited evidence for the social consequences of the behavioural immune system: insights from random-intercept cross-lagged panel models",
+             "abstract": "Perceived pathogen load and disgust were examined using an RI-CLPM.",
+         },
+         "note": {"summary": "感知病原体负荷变化与厌恶情绪的个体内关系。",
+                 "evidence_level": "全文节选级"}},
+        {"ref": "R2",
+         "paper": {
+             "title": "Attitude, perceived neighborhood accessibility, and travel behavior: A triad of dynamic relationships",
+             "abstract": "Travel behavior predicts attitudes and perceived neighborhood accessibility in an RI-CLPM.",
+         },
+         "note": {"summary": "出行行为对态度和邻里可达性的预测强于反向路径。",
+                 "evidence_level": "全文节选级"}},
+    ]
+    with pytest.raises(ValueError, match="共同构念"):
+        review.validate_groups(json.dumps({"groups": [["R1", "R2"]]}), items)
+
+
+def test_validate_groups_allows_shared_construct_across_populations():
+    items = [
+        {"ref": "R1",
+         "paper": {"title": "Perceived weight status, body image, and depressive symptoms in Korean adolescents",
+                   "abstract": "This study examines depressive symptoms and body image."},
+         "note": {"summary": "研究考察身体意象与抑郁症状。",
+                 "evidence_level": "摘要级"}},
+        {"ref": "R2",
+         "paper": {"title": "Depressive symptoms, expressive suppression, and eating behaviors in Chinese adolescents",
+                   "abstract": "This study examines depressive symptoms and expressive suppression."},
+         "note": {"summary": "研究考察表达抑制与抑郁症状。",
+                 "evidence_level": "摘要级"}},
+    ]
+    result = review.validate_groups(json.dumps({"groups": [["R1", "R2"]]}), items)
+    assert result["groups"] == [["R1", "R2"]]
+
+
+def test_cross_reference_audit_rejects_claim_not_supported_by_every_cited_paper(monkeypatch):
+    zahra_quote = (
+        "Perceived pathogen load did not significantly predict changes in disgust."
+    )
+    xie_quote = (
+        "Travel behavior generally had stronger effects on attitudes and perceived "
+        "neighborhood accessibility than the reverse paths."
+    )
+    group = [
+        {"ref": "R1", "paper": {"title": "Behavioural immune system",
+                                "abstract": zahra_quote},
+         "note": {"summary": "病原体负荷变化未显著预测厌恶情绪。",
+                  "evidence_level": "全文节选级"}, "contexts": []},
+        {"ref": "R2", "paper": {"title": "Travel behavior",
+                                "abstract": xie_quote},
+         "note": {"summary": "出行行为对态度和邻里可达性的预测强于反向路径。",
+                  "evidence_level": "全文节选级"}, "contexts": []},
+    ]
+    result = {"paragraphs": [{"sentences": [
+        {"text": "两项采用 RI-CLPM 的研究均发现交叉滞后关系大多不显著。",
+         "refs": ["R1", "R2"]},
+        {"text": "病原体负荷变化未显著预测厌恶情绪变化。",
+         "refs": ["R1"]},
+        {"text": "出行行为对态度和邻里可达性的预测强于反向路径。",
+         "refs": ["R2"]},
+    ]}]}
+
+    def fake_generate(system, prompt, cfg, **kwargs):
+        assert system == review._SYNTHESIS_AUDIT_SYSTEM
+        payload = json.loads(prompt)
+        assert len(payload["sentences"]) == 1
+        return kwargs["validate"](json.dumps({"sentences": [{
+            "id": "S1", "status": "contradicted",
+            "evidence_by_ref": {"R2": [xie_quote]},
+        }]}, ensure_ascii=False))
+
+    monkeypatch.setattr(review, "generate", fake_generate)
+    stats = {"attempts": 0, "errors": {}}
+    checked = review._verify_synthesis_result(
+        result, group, {}, stats, time.monotonic() + 60)
+    assert checked is None
+    assert stats["cross_reference_verification"] == {
+        "eligible": 1, "supported": 0, "rejected": 1, "failed": 0}
+
+
+def test_cross_reference_audit_accepts_shared_result_with_evidence_from_each_source(monkeypatch):
+    r1_quote = "Body image was negatively associated with depressive symptoms in adolescents."
+    r2_quote = "Body image was negatively associated with depressive symptoms in university students."
+    group = [
+        {"ref": "R1", "paper": {"title": "Body image and depression", "abstract": r1_quote},
+         "note": {"summary": "身体意象与抑郁症状呈负向关联。", "evidence_level": "摘要级"},
+         "contexts": []},
+        {"ref": "R2", "paper": {"title": "Body image and depression", "abstract": r2_quote},
+         "note": {"summary": "身体意象与抑郁症状呈负向关联。", "evidence_level": "摘要级"},
+         "contexts": []},
+    ]
+    result = {"paragraphs": [{"sentences": [
+        {"text": "两项研究均发现身体意象与抑郁症状呈负向关联。",
+         "refs": ["R1", "R2"]},
+        {"text": "第一项研究的样本为青少年。", "refs": ["R1"]},
+        {"text": "第二项研究的样本为大学生。", "refs": ["R2"]},
+    ]}]}
+
+    def fake_generate(system, prompt, cfg, **kwargs):
+        assert system == review._SYNTHESIS_AUDIT_SYSTEM
+        return kwargs["validate"](json.dumps({"sentences": [{
+            "id": "S1", "status": "supported",
+            "evidence_by_ref": {"R1": [r1_quote], "R2": [r2_quote]},
+        }]}, ensure_ascii=False))
+
+    monkeypatch.setattr(review, "generate", fake_generate)
+    stats = {"attempts": 0, "errors": {}}
+    checked = review._verify_synthesis_result(
+        result, group, {}, stats, time.monotonic() + 60)
+    assert checked is not None
+    assert len(checked["paragraphs"][0]["sentences"]) == 3
+    assert stats["cross_reference_verification"]["supported"] == 1

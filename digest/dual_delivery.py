@@ -428,7 +428,10 @@ def run_dual(cfg: dict, state: dict, now: datetime, subs: list[dict],
         # allowance can be configured separately when a fulltext test is needed.
         # Preserve the shared runtime session/counters while isolating overrides.
         runtime = cfg.get("_oa_runtime")
-        cfg = deepcopy(cfg)
+        source_config = ({key: value for key, value in cfg.items()
+                          if key != "_oa_runtime"}
+                         if runtime is not None else cfg)
+        cfg = deepcopy(source_config)
         if runtime is not None:
             cfg["_oa_runtime"] = runtime
         fulltext_opts = cfg["settings"].setdefault("fulltext", {})

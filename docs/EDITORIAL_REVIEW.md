@@ -40,4 +40,10 @@ Before grouping or synthesizing, a separate verifier checks every usable draft n
 
 Source excerpts and verifier quotations remain in memory for the current run. They are not written to public logs, reports, persistent state, or AI checkpoints. Per-paper checkpoints continue to contain only the validated summary output. Synthesis receives the source excerpt as well as the draft note and treats the source as authoritative. Every multi-reference synthesis sentence then receives a separate cross-reference audit: each cited paper must individually support the shared claim, and shared method alone is not a valid basis for grouping. Unsupported sentences cause the group to split or fall back to independent summaries.
 
+## Seventh pass: comparative themes around a shared core construct
 
+The group planner should not default to one singleton per paper when multiple studies share a substantive central construct but examine different predictor/outcome pathways. For example, adolescent studies may all examine depressive symptoms while separately testing body image, sleep/loneliness, or emotion regulation/eating behavior. These may form a comparative theme if the shared construct is central to each study's aims or findings.
+
+The synthesis must explicitly compare the distinct relationships and their directions; it must not imply that the studies tested the same path or found identical effects. The sentence-level source audit remains mandatory: each cited paper must provide its own verbatim evidence for the clause attributed to it. Mentioning a construct only in background text is insufficient. Shared methods, broad discipline, or sample descriptors alone still cannot justify grouping.
+
+This adjustment aims to reduce over-segmentation without weakening source verification. A failed comparison still falls back to independent summaries.

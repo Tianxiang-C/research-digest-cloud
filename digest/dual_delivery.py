@@ -421,14 +421,29 @@ def run_dual(cfg: dict, state: dict, now: datetime, subs: list[dict],
     """Drive daily + weekly independently; previews have no state changes."""
     from .mail import deliver
 
-    if mode == "preview-editorial":
-        # Only this explicit no-mail invocation uses temporary overrides.
-        # No writes to the private YAML or activation/delivery receipts.
+    if mode in {"preview-daily-ai", "preview-editorial"}:
+        # AI previews can be repeated during development. Do not spend the
+        # paid OpenAlex Content API by default; PMC/Europe PMC and verified
+        # publisher OA sources remain available. A small explicit preview
+        # allowance can be configured separately when a fulltext test is needed.
+        # Preserve the shared runtime session/counters while isolating overrides.
+        runtime = cfg.get("_oa_runtime")
         cfg = deepcopy(cfg)
-        cfg["settings"].setdefault("dual_delivery", {}).update(
-            {"review_style": True, "daily_ai_enabled": True})
-        cfg["settings"].setdefault("editorial_priority", {})["enabled"] = True
-        cfg["settings"]["save_reports"] = True
+        if runtime is not None:
+            cfg["_oa_runtime"] = runtime
+        fulltext_opts = cfg["settings"].setdefault("fulltext", {})
+        preview_cap = max(0, min(60, int(
+            fulltext_opts.get("preview_openalex_max_content_files", 0))))
+        production_cap = max(0, min(60, int(
+            fulltext_opts.get("openalex_max_content_files", 12))))
+        fulltext_opts["openalex_max_content_files"] = min(
+            production_cap, preview_cap)
+        # Only the editorial preview uses these temporary editorial settings.
+        if mode == "preview-editorial":
+            cfg["settings"].setdefault("dual_delivery", {}).update(
+                {"review_style": True, "daily_ai_enabled": True})
+            cfg["settings"].setdefault("editorial_priority", {})["enabled"] = True
+            cfg["settings"]["save_reports"] = True
     settings = cfg["settings"]
     opts = options(settings)
     is_preview = mode in {"preview-daily", "preview-daily-ai", "preview-weekly", "preview-editorial"}

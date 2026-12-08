@@ -963,7 +963,7 @@ def test_review_validator_accepts_specific_comparison_of_distinct_paths():
         }, "contexts": []},
     ]
     comparison = {"paragraphs": [{"sentences": [{
-        "text": "Kim和Park发现身体意象与抑郁症状呈互惠关联，而Zhou等发现抑郁症状预测后续情绪表达抑制及饮食行为，未发现饮食行为反向预测抑郁症状。",
+        "text": "Kim和Park发现身体意象与抑郁症状存在关联，而Zhou等发现抑郁症状预测后续情绪表达抑制及饮食行为，未发现饮食行为反向预测抑郁症状。",
         "refs": ["R1", "R2"]
     }]}]}
     assert review.validate(json.dumps(comparison, ensure_ascii=False), items) == comparison

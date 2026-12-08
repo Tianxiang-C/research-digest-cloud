@@ -5,7 +5,7 @@
 ## 1. 版本与架构
 
 - 当前生产基线：**v0.9.7.1**（2026-11-24，旧仓库 README/CHANGELOG）。
-- 新源码仓库：`research-digest-cloud`，main；已公开并启用生产调度。截至 2026-12-08 多次 schedule 运行成功，私人运行状态确认日报/周报 SMTP 接受；新版综述式正文策略尚未切换。当前 main：`f0eb36b1037e8550a8129c4959eda8ca2be641ff`。迁移代码基线 `0ea8c07a23e79b98f2fe453e1270672998e31ca1`，迁移文档基线 `8cabc9f8124ad70eae3fdd379aef63ef5f206ab3`。
+- 新源码仓库：`research-digest-cloud`，main；已公开并启用生产调度。截至 2026-12-08 多次 schedule 运行成功，私人运行状态确认日报/周报 SMTP 接受；新版综述式正文策略尚未切换。当前 main：`758bd51f8c022e2d4252c8f3d1b58fd2c51cbe1e`（PR #19 原文独立核验合并）。迁移代码基线 `0ea8c07a23e79b98f2fe453e1270672998e31ca1`，迁移文档基线 `8cabc9f8124ad70eae3fdd379aef63ef5f206ab3`。
 - 旧仓库：`research-digest`，main，始终 Private；私人数据存储及 Cloudflare 控制台写入目标，旧 Actions 已停用（用户 CLI 确认）。
 - 2026-12-03 已通过 GitHub 元数据核实新源码仓库 Public，旧数据仓库 Private。
 - Cloudflare 管理控制台继续使用既有 Worker 与旧私人仓库写入目标；已接入公开源码仓库的自动构建。最新部署版本 `18eb375a-2e12-446f-b83f-4277f5b7a6a4`，100% 流量；原 OAuth、ASSETS 与私人仓库绑定已回读核对。学术文摘 favicon 已改为靛蓝色论文＋放大镜，与湖工借阅图标区分。
@@ -292,3 +292,11 @@
 - PR #18 已补充结果层级校验：多引文句必须包含经验性发现、方向或关系，不能仅描述模型、方法、样本或数据。提示词同步强调“共同方法不等于共同发现”，新增回归测试。PR #18 CI [48033131826](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/48033131826) success（Python 297 passed、Node 49 passed、安全检查通过）；合并后 main 提交 `99aea8a3f024a414fa999415dc4cf65ae348b429`，CI [48033331307](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/48033331307) success（Python 297、Node 49）。
 - 下一次无邮件 Editorial Preview 应使用新提示与校验指纹，重新检查是否生成真正比较研究结果的跨文献句；若无法通过，宁可保留独立研究摘要，不将方法相似冒充结果综合。尚未验收新规则下的真实模型输出。
 - 新版综述仍未写入私人生产订阅；未修改正式邮件频率、SMTP、投递回执、扫描状态或 Cloudflare。控制台实际登录及设置保存/重新读取仍待验收。
+
+## 44. 原文独立核验与综述事实校验（2026-12-08）
+
+- 对照 12-08 17:51 私人无邮件预览进行原文核查，发现两处实质性错误：Kim & Park 的传统纵向中介结果被错误归为 RI-CLPM 个体内路径；原文 RI-CLPM 中感知体重状态对身体意象及抑郁症状的个体内前瞻关联均不显著（p=.135、p=.594）。Zhou et al. 的表达抑制对后续抑郁症状存在显著正向预测（β=.066–.072），旧预览误写为不显著。由此确认原有数字/设计校验不足以保证纵向路径的方向与显著性准确。
+- PR #19 已合并，main 提交 758bd51f8c022e2d4252c8f3d1b58fd2c51cbe1e。Editorial 模式单篇摘要输入扩展至 4,000 字符，结果提示扩展至 700 字符；issue review 获得每篇论文自己的摘要和合法 OA 正文节选（最多 8,000 字符），并在分组前进行独立原文核验。核验要求 1–4 条可在同一来源中逐字匹配的证据句；支持、矛盾或不确定三类结果中，矛盾/不确定/引句无法匹配/核验不可用的解读均不进入综述。跨文献综合也接收原文材料，并将单篇解读视为初稿。
+- OA 正文与核验引句仅在当前运行内存中传递；不写入公开日志、报告、持久状态或 AI checkpoint。仅影响 Editorial 模式，不改变现有正式日报、邮件、订阅、投递回执、生产调度或 Cloudflare 配置。
+- PR 分支 CI run 48047326038 success；Python 305 passed（5 warnings），Node 49 passed，公开源码安全检查通过。合并后 main CI run 48047477749 同样 success（Python 305、Node 49，安全检查通过）；main protected=true。
+- 尚未完成：新代码合并后的真实无邮件 Editorial Preview。下一步使用受控预览入口，重点检查 Kim & Park、Zhou et al. 是否被正确纠正或保守隐藏、其他论文是否出现误拒绝、原文核验覆盖及报告诊断是否合理。预览通过不代表正式生产启用；新版综述继续保持未启用，生产日报仍为逐篇列表。

@@ -99,7 +99,7 @@ def test_daily_review_uses_real_citing_papers_and_one_global_summary(monkeypatch
             payload = json.loads(prompt)
             return kwargs["validate"](json.dumps({"papers":[
                 {"ref": row["ref"], "status": "supported",
-                 "evidence": "Sample abstract about body image and eating behaviors."}
+                 "evidence": ["Sample abstract about body image and eating behaviors."]}
                 for row in payload["papers"]
             ]}, ensure_ascii=False))
         return kwargs["validate"](json.dumps({"paragraphs":[{"sentences":[{"text":"这些研究共同发现身体意象与进食行为存在相关关系",

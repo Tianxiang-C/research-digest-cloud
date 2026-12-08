@@ -5,7 +5,7 @@
 ## 1. 版本与架构
 
 - 当前生产基线：**v0.9.7.1**（2026-11-24，旧仓库 README/CHANGELOG）。
-- 新源码仓库：`research-digest-cloud`，main；已公开并启用生产调度。截至 2026-12-08 多次 schedule 运行成功，私人运行状态确认日报/周报 SMTP 接受；新版综述式正文策略尚未切换。当前 main：`758bd51f8c022e2d4252c8f3d1b58fd2c51cbe1e`（PR #19 原文独立核验合并）。迁移代码基线 `0ea8c07a23e79b98f2fe453e1270672998e31ca1`，迁移文档基线 `8cabc9f8124ad70eae3fdd379aef63ef5f206ab3`。
+- 新源码仓库：`research-digest-cloud`，main；已公开并启用生产调度。截至 2026-12-08 多次 schedule 运行成功，私人运行状态确认日报/周报 SMTP 接受；新版综述式正文策略尚未切换。当前功能基线：`e7021c28bd0920718993c0eeb0937205d4838be3`（PR #20 跨文献逐句核验合并）；最新预览请求提交 `d554a4cd2d96241befba4daf24c1ac3797896df4`。迁移代码基线 `0ea8c07a23e79b98f2fe453e1270672998e31ca1`，迁移文档基线 `8cabc9f8124ad70eae3fdd379aef63ef5f206ab3`。
 - 旧仓库：`research-digest`，main，始终 Private；私人数据存储及 Cloudflare 控制台写入目标，旧 Actions 已停用（用户 CLI 确认）。
 - 2026-12-03 已通过 GitHub 元数据核实新源码仓库 Public，旧数据仓库 Private。
 - Cloudflare 管理控制台继续使用既有 Worker 与旧私人仓库写入目标；已接入公开源码仓库的自动构建。最新部署版本 `18eb375a-2e12-446f-b83f-4277f5b7a6a4`，100% 流量；原 OAuth、ASSETS 与私人仓库绑定已回读核对。学术文摘 favicon 已改为靛蓝色论文＋放大镜，与湖工借阅图标区分。
@@ -300,3 +300,11 @@
 - OA 正文与核验引句仅在当前运行内存中传递；不写入公开日志、报告、持久状态或 AI checkpoint。仅影响 Editorial 模式，不改变现有正式日报、邮件、订阅、投递回执、生产调度或 Cloudflare 配置。
 - PR 分支 CI run 48047326038 success；Python 305 passed（5 warnings），Node 49 passed，公开源码安全检查通过。合并后 main CI run 48047477749 同样 success（Python 305、Node 49，安全检查通过）；main protected=true。
 - 尚未完成：新代码合并后的真实无邮件 Editorial Preview。下一步使用受控预览入口，重点检查 Kim & Park、Zhou et al. 是否被正确纠正或保守隐藏、其他论文是否出现误拒绝、原文核验覆盖及报告诊断是否合理。预览通过不代表正式生产启用；新版综述继续保持未启用，生产日报仍为逐篇列表。
+
+## 45. 跨文献综合逐句原文核验（2026-12-08）
+
+- PR #20 已由用户明确同意后合并，Squash merge commit：`e7021c28bd0920718993c0eeb0937205d4838be3`。PR 分支 CI [run 48050327639](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/48050327639) success：Python 309 passed（5 warnings）、Node 49 passed、公开源码安全检查通过。早先一次 CI 因两个旧测试 fixture 缺少 note 字段而失败，已修正并重新通过。合并后 main push CI [run 48058666240](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/48058666240) success。
+- 新增语义分组保护：多篇研究不能仅凭统计方法或样本描述相同而合并；新增逐句跨文献原文核验，每条多引文综合判断必须分别获得每一篇被引论文原文的直接支持。矛盾、不确定、引文不能匹配或核验失败时，撤下该综合句并回退为独立摘要/分组。来源内容和引句仅在当前运行内存中使用，不持久化至公开报告、日志或缓存。
+- 用户同意后，已将 `.github/editorial-preview-request.txt` 从 request 8 更新为 request 9，提交 `d554a4cd2d96241befba4daf24c1ac3797896df4`，触发新的无邮件 Editorial Preview：[run 48058776494](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/48058776494)。截至本次更新，公开代码 checkout、私有数据仓库 checkout 均成功，依赖安装完成，正在执行预览；私人状态尚未回写，真实报告尚待核验。
+- push 触发模式明确设置 `PRODUCTION_ENABLED=false`，SMTP 环境变量为空；只保存私人预览报告和允许的预览缓存，不发送邮件、不写正式投递回执或生产扫描基线。正式日报/周报和生产设置未修改。新版综述仍未正式启用。
+- 下一步：等待 run 48058776494 完成；从私人仓库读取本轮报告与诊断，核验方法相似误分组是否消除、每条多引文判断是否逐篇获得证据、Kim & Park 与 Zhou et al. 的纵向结果是否保持正确、是否出现过度拒绝或误删；然后更新项目状态。预览通过仍不等于正式生产切换。

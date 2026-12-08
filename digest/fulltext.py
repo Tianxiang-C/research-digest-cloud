@@ -54,9 +54,14 @@ DEFAULTS = {
     "daily_max_papers": 30, "weekly_max_papers": 8,
     "daily_fetch_seconds": 150, "weekly_fetch_seconds": 120,
     "openalex_max_content_files": 12,
+    # Repeated AI previews must not spend the paid Content API by default.
+    "preview_openalex_max_content_files": 0,
+    # Keep this much of the daily allowance available for discovery/search.
+    "openalex_content_reserve_usd": 0.20,
     "max_oa_pdf_locations": 3,
     "allow_dynamic_oa_hosts": True,
 }
+OPENALEX_CONTENT_FILE_COST_USD = 0.01
 
 def options(cfg: dict) -> dict:
     return {**DEFAULTS, **(cfg.get("settings", {}).get("fulltext") or {})}
@@ -717,6 +722,38 @@ def read_open_fulltext(paper: dict, cfg: dict, *,
     LOG.info("OA 正文无法获取：%s（改为摘要级）", doi or "无 DOI")
     return None
 
+def _initial_content_budget(opts: dict, runtime: dict) -> dict:
+    configured = max(0, min(60, int(opts["openalex_max_content_files"])))
+    if configured <= 0:
+        return {"remaining": 0, "attempted": 0}
+
+    # The /rate-limit endpoint is free. Fail closed if its response is
+    # unavailable: other OA sources can still provide full text.
+    quota = (runtime.get("quota_for_content")
+             or runtime.get("quota_current")
+             or runtime.get("quota_before"))
+    if not isinstance(quota, dict):
+        from .openalex_quota import check_openalex_quota
+        quota = check_openalex_quota()
+        runtime["quota_for_content"] = quota
+    remaining = quota.get("daily_remaining_usd")
+    if quota.get("key_status") != "verified" or not isinstance(remaining, (int, float)):
+        runtime["content_budget_skip_reason"] = "quota_unverified"
+        return {"remaining": 0, "attempted": 0}
+
+    reserve = opts.get("openalex_content_reserve_usd", 0.20)
+    if isinstance(reserve, bool) or not isinstance(reserve, (int, float)):
+        reserve = 0.20
+    reserve = max(0.0, min(0.95, float(reserve)))
+    affordable = int(max(0.0, float(remaining) - reserve + 1e-9)
+                     / OPENALEX_CONTENT_FILE_COST_USD)
+    allowed = min(configured, affordable)
+    if allowed < configured:
+        runtime["content_budget_skip_reason"] = (
+            "reserve_protected" if allowed == 0 else "quota_budget_reduced")
+    return {"remaining": allowed, "attempted": 0}
+
+
 def prepare_ai_inputs(papers: list[dict], cfg: dict, *,
                       kind: str = "daily") -> list[dict]:
     opts = options(cfg)
@@ -730,18 +767,23 @@ def prepare_ai_inputs(papers: list[dict], cfg: dict, *,
     budget = max(0, min(300, int(opts[
         "daily_fetch_seconds" if kind == "daily" else "weekly_fetch_seconds"])))
     deadline = time.monotonic() + budget
-    # One budget per runtime, shared across subscription sections in the same
-    # daily/weekly run. Nothing in this ephemeral dict is persisted to disk.
+    # Share one HTTP session and one content budget across all sections in
+    # this process. Scanning can seed the same session before report generation.
     runtime = cfg.setdefault("_oa_runtime", {})
-    content_budget = runtime.setdefault("content_budget", {
-        "remaining": max(0, min(60, int(opts["openalex_max_content_files"]))),
-        "attempted": 0})
+    content_budget = runtime.setdefault(
+        "content_budget", _initial_content_budget(opts, runtime))
+    http = runtime.get("http")
+    if http is None:
+        from .source import session
+        http = session()
+        runtime["http"] = http
     for paper in papers:
         enriched = dict(paper)
         if successful < limit and time.monotonic() < deadline:
             try:
                 evidence = read_open_fulltext(
-                    enriched, cfg, kind=kind, content_budget=content_budget)
+                    enriched, cfg, kind=kind, http=http,
+                    content_budget=content_budget)
                 if evidence:
                     successful += 1
                     enriched["_ai_fulltext"] = evidence["text"]
@@ -754,6 +796,7 @@ def prepare_ai_inputs(papers: list[dict], cfg: dict, *,
                 LOG.warning("OA 正文获取失败（%s），退回摘要",
                             type(exc).__name__)
         ready.append(enriched)
-    LOG.info("OA 全文成功解析：%d/%d 篇（模式 %s）；OpenAlex 缓存下载尝试：%d",
-             successful, len(papers), kind, content_budget["attempted"])
+    LOG.info("OA 全文成功解析：%d/%d 篇（模式 %s）；OpenAlex 缓存下载尝试：%d/%d",
+             successful, len(papers), kind, content_budget["attempted"],
+             content_budget["attempted"] + content_budget["remaining"])
     return ready

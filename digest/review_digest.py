@@ -325,7 +325,6 @@ def synthesize_issue(items: list[dict], cfg: dict, *, use_ai: bool) -> tuple[lis
             rows.append({"text": text.rstrip("。；"), "refs": [item["ref"]],
                          "paragraph": paragraph, "singleton": True, "retained": True})
             stats["singleton_groups"] += 1
-            stats["retained_findings"] += 1
             paragraph += 1
             continue
         if time.monotonic() >= deadline or stats["attempts"] >= 12:

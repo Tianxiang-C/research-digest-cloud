@@ -49,7 +49,7 @@ class CountingSession(requests.Session):
         self.api_costs_usd: Counter[str] = Counter()
         self.openalex_content_files = 0
 
-    def _record_response(self, category: str, response) -> None:
+    def _record_response(self, category: str, method: str, response) -> None:
         if category == "OpenAlex" and response.status_code == 200:
             try:
                 meta = response.json().get("meta") or {}
@@ -59,7 +59,8 @@ class CountingSession(requests.Session):
                     self.api_costs_usd["OpenAlex metadata"] += float(cost)
             except (ValueError, TypeError, AttributeError):
                 pass
-        elif category == "OpenAlex content" and response.status_code in {200, 206}:
+        elif (category == "OpenAlex content" and method.upper() == "GET"
+              and response.status_code in {200, 206}):
             self.openalex_content_files += 1
             self.api_costs_usd["OpenAlex content"] += 0.01
 
@@ -75,7 +76,7 @@ class CountingSession(requests.Session):
         )
         self.api_counts[category] += 1
         response = super().request(method, url, *args, **kwargs)
-        self._record_response(category, response)
+        self._record_response(category, method, response)
         if category != "OpenAlex":
             return response
         if response.status_code == 403:
@@ -111,7 +112,7 @@ class CountingSession(requests.Session):
                 time.sleep(max(0.1, delay))
                 self.api_counts[category] += 1
                 next_response = super().request(method, url, *args, **kwargs)
-                self._record_response(category, next_response)
+                self._record_response(category, method, next_response)
                 if next_response.status_code != 429:
                     return next_response
                 try:

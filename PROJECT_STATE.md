@@ -5,7 +5,7 @@
 ## 1. 版本与架构
 
 - 当前生产基线：**v0.9.7.1**（2026-11-24，旧仓库 README/CHANGELOG）。
-- 新源码仓库：`research-digest-cloud`，main；已公开并启用生产调度。截至 2026-12-08 多次 schedule 运行成功，私人运行状态确认日报/周报 SMTP 接受；新版综述式正文策略尚未切换。当前 main：`2f9897875a7113ae5f1ee6bf5e3cd3f7af8a859b`（PR #21 合并后第 10 次无邮件预览请求）；PR #21 合并提交 `589b04ab2d1308f2f223e3ffb781f3c7b38a0a20`。迁移代码基线 `0ea8c07a23e79b98f2fe453e1270672998e31ca1`，迁移文档基线 `8cabc9f8124ad70eae3fdd379aef63ef5f206ab3`。
+- 新源码仓库：`research-digest-cloud`，main；已公开并启用生产调度。截至 2026-12-08 多次 schedule 运行成功，私人运行状态确认日报/周报 SMTP 接受；新版综述式正文策略尚未切换。当前 main：`5dcef41eedf12ff915009bbae0c35b5e5773dced`（PR #22 合并后）；PR #21 合并提交 `589b04ab2d1308f2f223e3ffb781f3c7b38a0a20`，PR #22 合并提交 `5dcef41eedf12ff915009bbae0c35b5e5773dced`。迁移代码基线 `0ea8c07a23e79b98f2fe453e1270672998e31ca1`，迁移文档基线 `8cabc9f8124ad70eae3fdd379aef63ef5f206ab3`。
 - 旧仓库：`research-digest`，main，始终 Private；私人数据存储及 Cloudflare 控制台写入目标，旧 Actions 已停用（用户 CLI 确认）。
 - 2026-12-03 已通过 GitHub 元数据核实新源码仓库 Public，旧数据仓库 Private。
 - Cloudflare 管理控制台继续使用既有 Worker 与旧私人仓库写入目标；已接入公开源码仓库的自动构建。最新部署版本 `18eb375a-2e12-446f-b83f-4277f5b7a6a4`，100% 流量；原 OAuth、ASSETS 与私人仓库绑定已回读核对。学术文摘 favicon 已改为靛蓝色论文＋放大镜，与湖工借阅图标区分。
@@ -317,10 +317,10 @@
 - 内容质量复核发现：唯一多引文句仍主要概括两篇都采用 RI-CLPM、某些路径“有选择性或不再显著”，未在该句中具体比较 Kim & Park 的“身体意象↔抑郁症状”与 Zhou et al. 的“抑郁症状→情绪表达抑制/饮食行为、反向路径不显著”。后两句虽分别提供单篇发现，但不能弥补跨文献综合句本身过于泛化。因此本轮只证明分组不再全部单篇、逐句原文核验可运行；不代表跨文献综述质量验收通过。
 - 本轮私人提交仅含 2 个 AI 缓存文件和 HTML/Markdown 预览报告；push 预览的 `PRODUCTION_ENABLED=false` 且 SMTP 环境变量为空，不发邮件。未修改私人订阅、正式投递回执、扫描基线、生产调度或 Cloudflare。新版综述仍未启用。
 
-## 47. 具体变量路径比较约束（PR #22，待合并）
+## 47. 具体变量路径比较约束（PR #22，已合并）
 
 - 最新预览暴露了“原文逐篇支持”与“真正有信息价值的综合”之间的差距：模型可生成一个事实正确、逐篇可引证、但仅概括共同方法和宽泛路径模式的多引文句。
-- PR #22 [Require specific variable-path comparisons in editorial synthesis](https://github.com/Tianxiang-C/research-digest-cloud/pull/22) 已建立，分支 `fix/editorial-specific-cross-reference-synthesis`，最新 head `21d0d60c9f677119e91f6d0ed2e0b4e2920d1646`。综合提示和跨文献核验提示要求每条多引文句明确呈现各来源的具体构念/变量关系并比较方向或差异；新增确定性构念别名检查，当论文有不同核心构念时，要求句子分别点出各来源的特异构念；同一关系的论文组至少点出两个核心构念。同步扩充“体力活动”“情绪性饮食”等中文别名，并增加“泛化路径总结拒绝、具体差异比较接受”的回归测试。
-- PR #22 CI [run 48063620173](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/48063620173) success：Python 314 passed（5 warnings）、Node 49 passed、公开源码安全检查通过。前两次 CI 因测试夹具措辞与现有保守证据核验规则不一致、提示词断言未匹配实际措辞而失败；已修正后重新通过。
-- PR #22 尚未合并。下一步需在用户明确同意后合并，再用受控入口运行一次真实无邮件预览，重点确认跨文献句能否具体比较变量路径，且每篇论文的独立原文引句均支持其对应分句。
+- PR #22 [Require specific variable-path comparisons in editorial synthesis](https://github.com/Tianxiang-C/research-digest-cloud/pull/22) 已由用户明确同意后合并，Squash commit：`5dcef41eedf12ff915009bbae0c35b5e5773dced`。综合提示和跨文献核验提示要求每条多引文句明确呈现各来源的具体构念/变量关系并比较方向或差异；新增确定性构念别名检查，当论文有不同核心构念时，要求句子分别点出各来源的特异构念；同一关系的论文组至少点出两个核心构念。同步扩充“体力活动”“情绪性饮食”等中文别名，并增加“泛化路径总结拒绝、具体差异比较接受”的回归测试。
+- PR #22 CI [run 48063877498](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/48063877498) success：Python 314 passed（5 warnings）、Node 49 passed、公开源码安全检查通过。合并后 main push CI [run 48078670063](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/48078670063) 同样 success：Python 314 passed（5 warnings）、Node 49 passed、安全检查通过。
+- 下一步使用受控入口运行真实无邮件 Editorial Preview，重点确认跨文献句能否具体比较变量路径，且每篇论文的独立原文引句均支持其对应分句。若综合质量仍不达标，宁可回退独立摘要，不降低证据标准。
 - 正式日报/周报、SMTP、私人订阅、投递回执、生产调度及 Cloudflare 均未修改；新版综述仍未启用。

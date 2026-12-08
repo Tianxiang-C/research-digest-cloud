@@ -77,7 +77,7 @@ def test_daily_review_uses_real_citing_papers_and_one_global_summary(monkeypatch
     from digest import dual_delivery as dual
     from digest import daily_ai
     a = {"key":"a","title":"Topic A","year":2025,"authors":[{"family":"Example"}],
-         "journal":"Example Journal","abstract":"Sample abstract"}
+         "journal":"Example Journal","abstract":"Sample abstract about body image and eating behaviors."}
     b = dict(a, key="citing:a:b", title="Topic B", record_type="citing_work",
              source_type="citing_work", citing_source_type="journal",
              citation_scholar="Scholar", citation_target_title="Prior work")
@@ -95,6 +95,13 @@ def test_daily_review_uses_real_citing_papers_and_one_global_summary(monkeypatch
                            "evidence_level":"摘要级"} for p in papers]}
     monkeypatch.setattr(daily_ai,"summarize_daily",notes)
     def synth(system,prompt,cfg,**kwargs):
+        if system == review._SOURCE_AUDIT_SYSTEM:
+            payload = json.loads(prompt)
+            return kwargs["validate"](json.dumps({"papers":[
+                {"ref": row["ref"], "status": "supported",
+                 "evidence": ["Sample abstract about body image and eating behaviors."]}
+                for row in payload["papers"]
+            ]}, ensure_ascii=False))
         return kwargs["validate"](json.dumps({"paragraphs":[{"sentences":[{"text":"这些研究共同发现身体意象与进食行为存在相关关系",
                                                              "refs":["R1","R2"]}]}]}))
     monkeypatch.setattr(review,"generate",synth)
@@ -569,3 +576,147 @@ def test_final_polish_cannot_be_accepted_when_it_only_shortens_existing_synthesi
     assert cfg["_review_diagnostics"]["polish"] == "retained_verified_groups"
     assert cfg["_review_diagnostics"]["multi_reference_sentences"] == 3
     assert cfg["_review_diagnostics"]["singleton_summary_sentences"] == 3
+
+
+def test_prepare_carries_ephemeral_oa_source_into_editorial_items_without_mutating_source():
+    key = "doi:10.1234/oa-source"
+    source = {"key": key, "doi": "10.1234/oa-source",
+              "title": "Longitudinal study", "abstract": "Short metadata abstract"}
+    analysis = {
+        "papers": [{"key": key, "summary": "研究报告了纵向关联。",
+                    "evidence_level": "全文节选级"}],
+        "_source_material": {
+            key: {"abstract": "Complete abstract.",
+                  "_ai_fulltext": "[Results] The primary result is reported here.",
+                  "_ai_evidence_level": "全文节选级"},
+        },
+    }
+    items, events = review.prepare([({}, [source], analysis)])
+    assert not events
+    assert items[0]["paper"]["_ai_abstract"] == "Complete abstract."
+    assert "primary result" in items[0]["paper"]["_ai_fulltext"]
+    assert "_ai_fulltext" not in source
+
+
+def test_independent_source_audit_rejects_model_specific_path_and_significance_errors(monkeypatch):
+    kim_quote = (
+        "In the RI-CLPM, perceived weight status showed no prospective "
+        "within-person association with body image (p = .135) or "
+        "depressive symptoms (p = .594)."
+    )
+    zhou_quote = (
+        "Expressive suppression predicted subsequent depressive symptoms "
+        "(β = .066–.072)."
+    )
+    items = [
+        {"ref": "R1", "paper": {"title": "Perceived weight status and body image",
+                                "abstract": kim_quote},
+         "note": {"summary": "韩国青少年的随机截距交叉滞后面板模型显示，"
+                            "感知较重的体重会经由不积极的身体表象预测更高的抑郁症状。",
+                  "evidence_level": "摘要级"}, "contexts": []},
+        {"ref": "R2", "paper": {"title": "Depressive symptoms and expressive suppression",
+                                "abstract": zhou_quote},
+         "note": {"summary": "表达抑制并未显著预测随后的抑郁症状。",
+                  "evidence_level": "全文节选级"}, "contexts": []},
+    ]
+
+    def fake_generate(system, prompt, cfg, **kwargs):
+        assert system == review._SOURCE_AUDIT_SYSTEM
+        payload = json.loads(prompt)
+        assert len(payload["papers"]) == 2
+        return kwargs["validate"](json.dumps({"papers": [
+            {"ref": "R1", "status": "contradicted", "evidence": [kim_quote]},
+            {"ref": "R2", "status": "contradicted", "evidence": [zhou_quote]},
+        ]}, ensure_ascii=False))
+
+    monkeypatch.setattr(review, "generate", fake_generate)
+    stats = {"attempts": 0}
+    review._verify_source_notes(
+        items, {"settings": {"dual_delivery": {"review_style": True}}}, stats)
+
+    assert stats["attempts"] == 1
+    assert stats["source_verification"] == {
+        "eligible": 2, "supported": 0, "rejected": 2, "failed": 0}
+    assert all(not review._safe_note(item) for item in items)
+    assert all("独立原文复核" in item["note"]["quality_note"] for item in items)
+
+
+def test_independent_source_audit_downgrades_unverifiable_support_quote(monkeypatch):
+    item = {
+        "ref": "R1",
+        "paper": {"title": "Example", "abstract": "The study found a positive association."},
+        "note": {"summary": "研究发现正向关联。", "evidence_level": "摘要级"},
+        "contexts": [],
+    }
+
+    def fake_generate(system, prompt, cfg, **kwargs):
+        return kwargs["validate"](json.dumps({"papers": [
+            {"ref": "R1", "status": "supported", "evidence": ["This quote is not in the source."]}
+        ]}, ensure_ascii=False))
+
+    monkeypatch.setattr(review, "generate", fake_generate)
+    stats = {"attempts": 0}
+    review._verify_source_notes(
+        [item], {"settings": {"dual_delivery": {"review_style": True}}}, stats)
+    assert stats["source_verification"]["supported"] == 0
+    assert stats["source_verification"]["rejected"] == 1
+    assert not review._safe_note(item)
+
+
+def test_independent_source_audit_fails_closed_when_verifier_unavailable(monkeypatch):
+    item = {
+        "ref": "R1",
+        "paper": {"title": "Example", "abstract": "The study found a positive association."},
+        "note": {"summary": "研究发现正向关联。", "evidence_level": "摘要级"},
+        "contexts": [],
+    }
+    monkeypatch.setattr(review, "generate", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("offline")))
+    stats = {"attempts": 0}
+    review._verify_source_notes(
+        [item], {"settings": {"dual_delivery": {"review_style": True}}}, stats)
+    assert stats["source_verification"]["failed"] == 1
+    assert not review._safe_note(item)
+
+
+def test_render_daily_forwards_ephemeral_source_material_to_issue_review(monkeypatch):
+    from digest import daily_ai, dual_delivery as dual, publication, ranking
+
+    key = "doi:10.1234/daily-source"
+    source_paper = {
+        "key": key, "doi": "10.1234/daily-source",
+        "title": "A longitudinal study", "abstract": "Short abstract",
+    }
+    analysis = {"overview": "", "papers": []}
+    sections = [({"id": "topic", "name": "Body image"}, [source_paper], analysis)]
+    transient = {
+        key: {"abstract": "Complete abstract.",
+              "_ai_fulltext": "[Results] Verbatim result excerpt.",
+              "_ai_evidence_level": "全文节选级"},
+    }
+    monkeypatch.setattr(dual, "_make_source_sections", lambda *a, **k: sections)
+    monkeypatch.setattr(review, "prepare", lambda *_: ([{
+        "paper": source_paper, "contexts": [],
+    }], []))
+    monkeypatch.setattr(publication, "publication_kind", lambda *_: "journal_article")
+    monkeypatch.setattr(ranking, "review_focus", lambda *_: 0)
+    monkeypatch.setattr(daily_ai, "summarize_daily", lambda *a, **k: {
+        "overview": "preview", "papers": [{"key": key, "summary": "研究报告了结果。"}],
+        "_source_material": transient,
+    })
+    captured = {}
+
+    def capture(sections, *args, **kwargs):
+        captured["analysis"] = sections[0][2]
+        return "html", "markdown"
+
+    monkeypatch.setattr(review, "render_review", capture)
+    result = dual.render_daily(
+        {}, [{"id": "topic", "name": "Body image"}],
+        datetime(2026, 12, 8), {"dual_delivery": {"review_style": True}},
+        {"daily_ai_enabled": True, "daily_ai_max_records": 1, "daily_ai_batch_size": 1},
+        cfg={"settings": {"dual_delivery": {"review_style": True}}},
+        use_ai=True,
+    )
+    assert result == ("html", "markdown")
+    assert captured["analysis"]["_source_material"] == transient
+    assert "_ai_fulltext" not in source_paper

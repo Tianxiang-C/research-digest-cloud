@@ -31,3 +31,13 @@ In review mode prioritize selected papers with core topic title matches, configu
 ## Recent citing-paper monitoring (opt-in)
 
 `settings.scholar_citing_strategy: recent_window` uses OpenAlex `cites` plus a bounded publication-date window (default 90 days, 7–180). It checks up to 10 top monitored cited works per author regardless of lifetime citation count (configurable 1–10), at most one page of 100 recent citing records per target. It verifies each reference and date, rejects incomplete/duplicate results without advancing that target's baseline, and uses a separate cumulative seen registry. First complete observation is silent; older receipts are not replayed. `track_citing_papers` must still be enabled on each source. Default `snapshot` behavior is unchanged. Publication-date monitoring misses older works newly indexed outside the window; it is not a complete citation update feed. No production configuration is changed by this feature. See https://help.openalex.org/api/filtering/ and https://github.com/ourresearch/openalex-docs/blob/main/api-entities/works/filter-works.md.
+
+## Sixth pass: independent source audit
+
+Editorial mode now passes the complete abstract (up to 4,000 characters) and a larger bounded results cue to the single-paper reader. The issue-wide stage receives an ephemeral per-paper hand-off containing the abstract and any legally retrieved OA excerpt (up to 8,000 characters).
+
+Before grouping or synthesizing, a separate verifier checks every usable draft note against that paper's own source. It must return one or more verbatim source sentences covering the supported findings or showing the contradiction; the application checks each quotation against that paper's supplied source. Contradicted, uncertain, unquotable, or verifier-unavailable notes are withheld from synthesis. The audit is fail-closed in editorial mode only.
+
+Source excerpts and verifier quotations remain in memory for the current run. They are not written to public logs, reports, persistent state, or AI checkpoints. Per-paper checkpoints continue to contain only the validated summary output. Synthesis receives the source excerpt as well as the draft note and treats the source as authoritative.
+
+

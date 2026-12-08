@@ -236,3 +236,23 @@ def test_editorial_daily_ai_validation_hides_asymmetric_result_mislabelled_bidir
     )
     assert result["papers"][0]["summary"] == q.HIDDEN_TEXT
     assert result["papers"][0]["quality_note"] == q.HIDDEN_NOTE
+
+
+def test_editorial_evidence_audit_sees_results_after_abstract_prefix():
+    source = "Background. " + ("x" * 1600) + (
+        " Physical activity predicted lower emotional eating. "
+        "The reverse associations were not statistically significant."
+    )
+    safe, warning = q.audit_claim(
+        "体力活动与情绪性进食存在双向纵向关联。",
+        p(abstract=source), strict_direction=True,
+    )
+    assert safe == q.HIDDEN_TEXT
+    assert warning == q.HIDDEN_NOTE
+
+
+def test_evidence_audit_checks_late_abstract_statistics_after_1500_chars():
+    source = "Background. " + ("x" * 1600) + " Results showed p<0.001."
+    safe, warning = q.audit_claim("结果报告p<0.001。", p(abstract=source))
+    assert safe == "结果报告p<0.001。"
+    assert not warning

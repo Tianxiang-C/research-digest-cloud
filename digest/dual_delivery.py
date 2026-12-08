@@ -315,6 +315,7 @@ def render_daily(chosen: dict[str, list[dict]], subs: list[dict],
                 notes = {a["key"]: a for a in result.get("papers", [])}
                 for _, papers, analysis in sections:
                     analysis["papers"] = [notes[p["key"]] for p in papers if p["key"] in notes]
+                    analysis["_source_material"] = result.get("_source_material") or {}
         return render_review(sections, now, cfg, title_prefix=(
             "历史已通知论文 AI 试读（不发送）" if history_preview else "个人学术简报"),
             use_ai=use_ai, history_preview=history_preview)

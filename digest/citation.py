@@ -68,7 +68,6 @@ def _format_apa(paper: dict, output: str) -> str:
     # Publishers sometimes encode a single article ID as both first and
     # last page. Do not print the duplicate range "8902–8902".
     if pages:
-        import re
         m = re.fullmatch(r"(.+?)[-–]\1", pages)
         if m:
             pages = m.group(1)

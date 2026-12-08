@@ -285,3 +285,10 @@
 - [真实无邮件预览 48031512796](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/48031512796) success，私人报告 `reports/preview-editorial-2026-12-08_1738.md`。精选 15 篇；12 篇具备可综合解读；其中 2 篇进入一个跨研究主题组，10 篇作为独立研究摘要；跨文献综合句 1/4，单篇引文句 3。Zhou et al. 与 Liu et al. 的 RI-CLPM 研究被整合，比较了抑郁症状与身体活动对后续情绪性进食的方向性预测。仍偏保守，未充分比较跨人群相同构念。
 - 已提交新的无邮件预览请求，等待 [run 48032199030](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/48032199030) 验证跨人群分组提示；请求只保存私人报告和 AI 缓存，不发送邮件、不写投递回执或扫描基线。结果尚未验收。
 - 所有修改均限公开源码和测试；私人订阅 YAML、生产推送频率、SMTP、投递状态及 Cloudflare 控制台配置未修改。新版综述仍未正式启用。控制台实际 GitHub 登录及设置保存/重新读取仍待用户配合验收。
+
+## 43. 跨文献综合的结果层级校验（2026-12-08）
+
+- [无邮件预览 48032199030](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/48032199030) success，私人报告 `reports/preview-editorial-2026-12-08_1742.md`。15 篇精选、12 篇有可综合解读；模型将 Kim & Park 与 Zhou et al. 分入同一组，但生成的唯一跨文献句只概述两篇都采用 RI-CLPM 并剥离稳定个体间差异，没有比较实际研究发现。因此不能算作合格的学术综合；正文诊断 1/3 多引文句虽通过旧校验，语义层级仍不达标。
+- PR #18 已补充结果层级校验：多引文句必须包含经验性发现、方向或关系，不能仅描述模型、方法、样本或数据。提示词同步强调“共同方法不等于共同发现”，新增回归测试。PR #18 CI [48033131826](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/48033131826) success（Python 297 passed、Node 49 passed、安全检查通过）；合并后 main 提交 `99aea8a3f024a414fa999415dc4cf65ae348b429`，CI [48033331307](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/48033331307) success（Python 297、Node 49）。
+- 下一次无邮件 Editorial Preview 应使用新提示与校验指纹，重新检查是否生成真正比较研究结果的跨文献句；若无法通过，宁可保留独立研究摘要，不将方法相似冒充结果综合。尚未验收新规则下的真实模型输出。
+- 新版综述仍未写入私人生产订阅；未修改正式邮件频率、SMTP、投递回执、扫描状态或 Cloudflare。控制台实际登录及设置保存/重新读取仍待验收。

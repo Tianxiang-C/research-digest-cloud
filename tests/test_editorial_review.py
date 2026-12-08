@@ -848,3 +848,70 @@ def test_cross_reference_audit_accepts_shared_result_with_evidence_from_each_sou
     assert checked is not None
     assert len(checked["paragraphs"][0]["sentences"]) == 3
     assert stats["cross_reference_verification"]["supported"] == 1
+
+def test_group_planner_allows_comparative_theme_for_shared_core_construct():
+    assert "比较性主题组" in review.GROUP_SYSTEM
+    assert "不同前因、结果或机制" in review.GROUP_SYSTEM
+    items = [
+        {"ref": "R1",
+         "paper": {"title": "Body image and depressive symptoms in adolescents",
+                   "abstract": "Within-person body image changes were associated with depressive symptoms."},
+         "note": {"summary": "身体意象变化与抑郁症状存在个体内关联。",
+                  "evidence_level": "摘要级"}},
+        {"ref": "R2",
+         "paper": {"title": "Sleep, loneliness and depression in adolescents",
+                   "abstract": "Sleep disturbance predicted later depressive symptoms."},
+         "note": {"summary": "睡眠紊乱预测后续抑郁症状。",
+                  "evidence_level": "摘要级"}},
+        {"ref": "R3",
+         "paper": {"title": "Depressive symptoms, expressive suppression and eating behaviors",
+                   "abstract": "Depressive symptoms predicted later expressive suppression and eating behaviors."},
+         "note": {"summary": "抑郁症状预测后续情绪表达抑制和饮食行为。",
+                  "evidence_level": "摘要级"}},
+    ]
+    grouped = review.validate_groups(
+        json.dumps({"groups": [["R1", "R2", "R3"]]}), items)
+    assert grouped["groups"] == [["R1", "R2", "R3"]]
+    shared = set.intersection(*(review._semantic_group_tokens(x) for x in items))
+    assert "depression" in shared
+
+
+def test_cross_reference_audit_accepts_comparison_of_distinct_paths_on_shared_construct(monkeypatch):
+    quotes = {
+        "R1": "Within-person changes in body image were reciprocally associated with depressive symptoms.",
+        "R2": "Sleep disturbance predicted later depressive symptoms, and loneliness mediated the association.",
+        "R3": "Depressive symptoms predicted later expressive suppression and eating behaviors.",
+    }
+    group = [
+        {"ref": ref, "paper": {"title": ref, "abstract": quote},
+         "note": {"summary": quote, "evidence_level": "摘要级"},
+         "contexts": []}
+        for ref, quote in quotes.items()
+    ]
+    result = {"paragraphs": [{"sentences": [
+        {"text": "三项青少年纵向研究均以抑郁症状为核心构念，但揭示的关系不同：身体意象与抑郁症状存在个体内互惠关联，睡眠紊乱预测后续抑郁症状，而抑郁症状又预测后续情绪表达抑制和饮食行为。",
+         "refs": ["R1", "R2", "R3"]},
+        {"text": "第一项研究发现身体意象与抑郁症状存在个体内互惠关联。",
+         "refs": ["R1"]},
+        {"text": "第二项研究发现睡眠紊乱预测后续抑郁症状。",
+         "refs": ["R2"]},
+        {"text": "第三项研究发现抑郁症状预测后续情绪表达抑制和饮食行为。",
+         "refs": ["R3"]},
+    ]}]}
+
+    def fake_generate(system, prompt, cfg, **kwargs):
+        assert system == review._SYNTHESIS_AUDIT_SYSTEM
+        payload = json.loads(prompt)
+        assert len(payload["sentences"]) == 1
+        return kwargs["validate"](json.dumps({"sentences": [{
+            "id": "S1", "status": "supported",
+            "evidence_by_ref": {ref: [quote] for ref, quote in quotes.items()},
+        }]}, ensure_ascii=False))
+
+    monkeypatch.setattr(review, "generate", fake_generate)
+    stats = {"attempts": 0, "errors": {}}
+    checked = review._verify_synthesis_result(
+        result, group, {}, stats, time.monotonic() + 60)
+    assert checked is not None
+    assert len(checked["paragraphs"][0]["sentences"]) == 4
+    assert stats["cross_reference_verification"]["supported"] == 1

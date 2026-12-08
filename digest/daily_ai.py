@@ -277,4 +277,18 @@ def summarize_daily(sub: dict, papers: list[dict], cfg: dict,
                       "flagged": sum(bool(p.get("quality_note")) for p in notes),
                       "title_only": sum(p.get("evidence_level") == "标题级" for p in notes)})
         cfg["_daily_ai_diagnostics"] = stats
-    return {"overview": overview, "papers": notes}
+    result = {"overview": overview, "papers": notes}
+    if editorial:
+        # Ephemeral hand-off to the issue-wide source auditor. This material
+        # is not part of per-paper checkpoints, reports, or persistent state.
+        result["_source_material"] = {
+            paper["key"]: {
+                "abstract": str(paper.get("abstract") or "")[:4000],
+                "_ai_fulltext": str(paper.get("_ai_fulltext") or "")[:8000],
+                "_ai_evidence_level": paper.get("_ai_evidence_level") or (
+                    "摘要级" if paper.get("abstract") else "标题级"),
+                "_ai_fulltext_url": paper.get("_ai_fulltext_url") or "",
+            }
+            for paper in papers
+        }
+    return result

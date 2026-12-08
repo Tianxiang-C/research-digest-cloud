@@ -305,6 +305,12 @@
 
 - PR #20 已由用户明确同意后合并，Squash merge commit：`e7021c28bd0920718993c0eeb0937205d4838be3`。PR 分支 CI [run 48050327639](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/48050327639) success：Python 309 passed（5 warnings）、Node 49 passed、公开源码安全检查通过。早先一次 CI 因两个旧测试 fixture 缺少 note 字段而失败，已修正并重新通过。合并后 main push CI [run 48058666240](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/48058666240) success。
 - 新增语义分组保护：多篇研究不能仅凭统计方法或样本描述相同而合并；新增逐句跨文献原文核验，每条多引文综合判断必须分别获得每一篇被引论文原文的直接支持。矛盾、不确定、引文不能匹配或核验失败时，撤下该综合句并回退为独立摘要/分组。来源内容和引句仅在当前运行内存中使用，不持久化至公开报告、日志或缓存。
-- 用户同意后，已将 `.github/editorial-preview-request.txt` 从 request 8 更新为 request 9，提交 `d554a4cd2d96241befba4daf24c1ac3797896df4`，触发新的无邮件 Editorial Preview：[run 48058776494](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/48058776494)。截至本次更新，公开代码 checkout、私有数据仓库 checkout 均成功，依赖安装完成，正在执行预览；私人状态尚未回写，真实报告尚待核验。
-- push 触发模式明确设置 `PRODUCTION_ENABLED=false`，SMTP 环境变量为空；只保存私人预览报告和允许的预览缓存，不发送邮件、不写正式投递回执或生产扫描基线。正式日报/周报和生产设置未修改。新版综述仍未正式启用。
-- 下一步：等待 run 48058776494 完成；从私人仓库读取本轮报告与诊断，核验方法相似误分组是否消除、每条多引文判断是否逐篇获得证据、Kim & Park 与 Zhou et al. 的纵向结果是否保持正确、是否出现过度拒绝或误删；然后更新项目状态。预览通过仍不等于正式生产切换。
+- 新代码真实无邮件 Editorial Preview [run 48058776494](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/48058776494) completed/success，私人报告 `reports/preview-editorial-2026-12-08_2021.md`，私人提交 `34e1c9835a29226e61cdf537e7424db8bfbc6d09`。精选 15 篇；单篇解读输入 13、完成 13，存疑 1、标题级 1；原文独立核验候选 11 篇，通过 10 篇、未通过 1 篇、核验失败 0。仅生成 10 篇独立研究摘要，模型分组结果为 10 个单篇组，成功综合组 0，跨文献综合句 0/0；因此跨文献逐句核验在本轮没有真实候选句，尚不能据此宣称该新核验器已通过真实多引文场景验收。
+- 私人提交仅包含 2 个 AI 缓存文件和本轮 HTML/Markdown 预览报告；未改订阅、生产 YAML、投递回执或扫描基线。push 触发模式明确设置 `PRODUCTION_ENABLED=false`，SMTP 环境变量为空；不发送邮件。正式日报/周报和生产设置未修改，新版综述仍未正式启用。
+- 本轮说明新保护能避免错误合并，但分组模型过度保守。后续优化方向是允许“共享核心构念、不同关系路径”的比较性主题组（例如青少年抑郁症状分别与身体意象、睡眠/孤独感、情绪表达抑制/饮食行为的关系），同时要求综合句逐项比较不同路径、每篇论文分别提供原文证据；不得放松“仅共享 RI-CLPM”等方法相似不足以合并的限制。
+
+## 46. 比较性主题分组提示优化（2026-12-08）
+
+- PR #21 [Allow evidence-based comparative themes around shared constructs](https://github.com/Tianxiang-C/research-digest-cloud/pull/21) 已建立，分支 `fix/editorial-comparative-theme-grouping`，最新 head `1422cc4bba8831056c3706736285888870610ee1`。只修改 Editorial 分组提示、回归测试和编辑规范；明确共享核心构念可以形成比较组，即使各论文检验不同前因/结果路径，但必须逐项比较差异并逐篇引用原文；仅共享方法、学科或样本仍禁止合并。
+- PR #21 CI [run 48059860447](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/48059860447) success：Python 311 passed（5 warnings）、Node 49 passed、公开源码安全检查通过。
+- PR #21 尚未合并。合并属于对 main 的进一步代码更新，需用户明确同意后再执行。当前生产日报、SMTP、订阅、调度、Cloudflare 配置均未改动；新版综述仍未启用。

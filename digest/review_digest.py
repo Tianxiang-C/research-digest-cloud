@@ -325,6 +325,7 @@ def synthesize_issue(items: list[dict], cfg: dict, *, use_ai: bool) -> tuple[lis
             rows.append({"text": text.rstrip("。；"), "refs": [item["ref"]],
                          "paragraph": paragraph, "singleton": True, "retained": True})
             stats["singleton_groups"] += 1
+            stats["retained_findings"] += 1
             paragraph += 1
             continue
         if time.monotonic() >= deadline or stats["attempts"] >= 12:
@@ -474,6 +475,7 @@ def render_review(sections: list[tuple], now: datetime, cfg: dict, *,
     diagnostic = cfg.get("_review_diagnostics") or {}
     integrated_count = diagnostic.get("integrated", 0)
     retained_count = diagnostic.get("retained_findings", 0)
+    fallback_count = max(0, retained_count - diagnostic.get("singleton_groups", 0))
     if integrated:
         intro = (f"本期有 {integrated_count}/{len(items)} 篇论文进入跨文献综合；"
                  f"另有 {diagnostic.get('singleton_groups',0)} 篇作为独立研究摘要呈现。"
@@ -481,8 +483,8 @@ def render_review(sections: list[tuple], now: datetime, cfg: dict, *,
     else:
         intro = (f"未形成可安全核验的跨文献综合；以下为 {diagnostic.get('singleton_groups',0)} 篇独立研究摘要"
                  "及其他可得书目信息，不推断缺失的研究结果。")
-    if retained_count:
-        intro += f" 另保留 {retained_count} 篇通过基础核验的单篇发现，不计入跨论文综合。"
+    if fallback_count:
+        intro += f" 另保留 {fallback_count} 篇未能完成综合、但通过基础核验的单篇发现。"
     sample = cfg.get("_citation_preview")
     if sample is not None:
         intro = "【实际施引关系样本测试】近期发表的真实引用关系样本，不代表新增提醒；不发送邮件、不写投递或追踪基线。" + intro
@@ -547,7 +549,7 @@ def render_review(sections: list[tuple], now: datetime, cfg: dict, *,
                    f"{diagnostic.get('synthesis_sentences',0)} 句，单篇引文句 "
                    f"{diagnostic.get('single_reference_sentences',0)} 句，独立摘要 "
                    f"{diagnostic.get('singleton_summary_sentences',0)} 篇；"
-                   f"单篇发现保底 {retained_count} 篇，保底仍不通过 {diagnostic.get('withheld_findings',0)} 篇。")
+                   f"单篇发现保底 {fallback_count} 篇，保底仍不通过 {diagnostic.get('withheld_findings',0)} 篇。")
     md = ["# " + title, intro, "## 本期研究综述", paragraph or "本期没有可综合的实际论文。"]
     if context_text:
         md.extend(["## 引用追踪补充", context_text])

@@ -963,7 +963,7 @@ def test_review_validator_accepts_specific_comparison_of_distinct_paths():
         }, "contexts": []},
     ]
     comparison = {"paragraphs": [{"sentences": [{
-        "text": "Kim和Park发现身体意象与抑郁症状呈双向互惠关联，而Zhou等发现抑郁症状预测后续情绪表达抑制及饮食行为，未发现饮食行为反向预测抑郁症状。",
+        "text": "Kim和Park发现身体意象与抑郁症状呈互惠关联，而Zhou等发现抑郁症状预测后续情绪表达抑制及饮食行为，未发现饮食行为反向预测抑郁症状。",
         "refs": ["R1", "R2"]
     }]}]}
     assert review.validate(json.dumps(comparison, ensure_ascii=False), items) == comparison
@@ -972,4 +972,4 @@ def test_review_validator_accepts_specific_comparison_of_distinct_paths():
 def test_editorial_prompts_require_source_specific_cross_paper_comparison():
     assert "各自的核心变量或变量关系" in review.SYSTEM
     assert "有信息价值的跨文献综合" in review._SYNTHESIS_AUDIT_SYSTEM
-    assert "各篇论文的具体变量关系" in review._SYNTHESIS_AUDIT_SYSTEM
+    assert "每篇论文各自涉及的具体核心变量或变量关系" in review._SYNTHESIS_AUDIT_SYSTEM

@@ -301,3 +301,33 @@ def test_ai_previews_use_separate_openalex_content_cap(
     assert captured["cap"] == min(12, preview_cap)
     assert captured["runtime"] is runtime
     assert cfg["settings"]["fulltext"]["openalex_max_content_files"] == 12
+
+def test_weekly_ai_reuses_openalex_runtime_for_budget_and_usage(monkeypatch):
+    cfg, state, subs = setup(1)
+    http = object()
+    runtime = {
+        "http": http,
+        "content_budget": {"remaining": 5, "attempted": 0},
+    }
+    cfg["_oa_runtime"] = runtime
+    key = paper(1)["key"]
+    chosen = {
+        "topic": [{"paper": paper(1), "subscriptions": ["topic"]}],
+        "journal": [],
+    }
+    captured = {}
+
+    def create_reports(config, synthetic, configured, now, **kwargs):
+        captured["runtime"] = config["_oa_runtime"]
+        captured["http"] = config["_oa_runtime"]["http"]
+        config["_oa_runtime"]["content_budget"]["attempted"] += 1
+        return "<html/>", "# weekly", [("topic", [key])]
+
+    monkeypatch.setattr(runner, "create_reports", create_reports)
+    html, md, reviewed = dual.render_weekly(chosen, subs, cfg, SUNDAY)
+
+    assert html == "<html/>" and md == "# weekly"
+    assert reviewed == [key]
+    assert captured["runtime"] is runtime
+    assert captured["http"] is http
+    assert runtime["content_budget"]["attempted"] == 1

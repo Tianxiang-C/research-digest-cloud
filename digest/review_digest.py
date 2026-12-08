@@ -181,7 +181,8 @@ def _verify_source_notes(items: list[dict], cfg: dict, stats: dict) -> None:
     except Exception as exc:
         LOG.warning("整期原文独立核验未完成（%s）", type(exc).__name__)
         audit_stats["failed"] = len(candidates)
-        stats["errors"]["source_verification"] = stats["errors"].get("source_verification", 0) + 1
+        errors = stats.setdefault("errors", {})
+        errors["source_verification"] = errors.get("source_verification", 0) + 1
         statuses = {item["ref"]: "uncertain" for item in candidates}
 
     for item in candidates:

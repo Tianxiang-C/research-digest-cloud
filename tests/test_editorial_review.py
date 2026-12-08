@@ -77,7 +77,7 @@ def test_daily_review_uses_real_citing_papers_and_one_global_summary(monkeypatch
     from digest import dual_delivery as dual
     from digest import daily_ai
     a = {"key":"a","title":"Topic A","year":2025,"authors":[{"family":"Example"}],
-         "journal":"Example Journal","abstract":"Sample abstract"}
+         "journal":"Example Journal","abstract":"Sample abstract about body image and eating behaviors."}
     b = dict(a, key="citing:a:b", title="Topic B", record_type="citing_work",
              source_type="citing_work", citing_source_type="journal",
              citation_scholar="Scholar", citation_target_title="Prior work")
@@ -95,6 +95,13 @@ def test_daily_review_uses_real_citing_papers_and_one_global_summary(monkeypatch
                            "evidence_level":"摘要级"} for p in papers]}
     monkeypatch.setattr(daily_ai,"summarize_daily",notes)
     def synth(system,prompt,cfg,**kwargs):
+        if system == review._SOURCE_AUDIT_SYSTEM:
+            payload = json.loads(prompt)
+            return kwargs["validate"](json.dumps({"papers":[
+                {"ref": row["ref"], "status": "supported",
+                 "evidence": "Sample abstract about body image and eating behaviors."}
+                for row in payload["papers"]
+            ]}, ensure_ascii=False))
         return kwargs["validate"](json.dumps({"paragraphs":[{"sentences":[{"text":"这些研究共同发现身体意象与进食行为存在相关关系",
                                                              "refs":["R1","R2"]}]}]}))
     monkeypatch.setattr(review,"generate",synth)

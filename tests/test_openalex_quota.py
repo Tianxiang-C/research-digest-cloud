@@ -189,6 +189,7 @@ def test_counting_session_tracks_openalex_metadata_and_content_cost(monkeypatch)
         DummyResponse(200, {"meta": {"cost_usd": 0.001}, "results": []}),
         DummyResponse(200, {"content": "not retained"}),
         DummyResponse(404, {"error": "not found"}),
+        DummyResponse(200, {}),
     ]
     monkeypatch.setattr(
         requests.Session, "request",
@@ -199,8 +200,10 @@ def test_counting_session_tracks_openalex_metadata_and_content_cost(monkeypatch)
                params={"api_key": KEY})
     client.get("https://content.openalex.org/works/W404.pdf",
                params={"api_key": KEY})
+    client.head("https://content.openalex.org/works/W123.pdf",
+                params={"api_key": KEY})
     assert client.api_counts["OpenAlex"] == 1
-    assert client.api_counts["OpenAlex content"] == 2
+    assert client.api_counts["OpenAlex content"] == 3
     assert client.openalex_content_files == 1
     assert client.api_costs_usd["OpenAlex metadata"] == 0.001
     assert client.api_costs_usd["OpenAlex content"] == 0.01

@@ -387,8 +387,8 @@ def test_polish_accepts_shorter_complete_rewrite(monkeypatch):
                 for i in range(0,len(refs),4)]}]}))
         refs=[x["ref"] for x in json.loads(prompt.split("\n",1)[1])]
         return kwargs["validate"](json.dumps({"paragraphs":[{"sentences":[
-            {"text":"相关研究共同关注身体意象方面的问题","refs":refs[i:i+4]}
-            for i in range(0,len(refs),4)]}]}))
+            {"text":"相关研究共同关注身体意象方面的问题","refs":[ref]}
+            for ref in refs]}]}))
     monkeypatch.setattr(review,"generate",fake)
     cfg={}
     rows,ok=review.synthesize_issue(items,cfg,use_ai=True)
@@ -493,7 +493,10 @@ def test_final_polish_cannot_be_accepted_when_it_only_repeats_paper_by_paper_sen
                     "text": row["text"], "refs": row["refs"]
                 })
             repeated = {"paragraphs": [
-                {"sentences": rows} for rows in by_paragraph.values()
+                {"sentences": [
+                    {"text": "研究涉及独立问题。", "refs": row["refs"]}
+                    for row in rows
+                ]} for rows in by_paragraph.values()
             ]}
             return kwargs["validate"](json.dumps(repeated, ensure_ascii=False))
         refs = [x["ref"] for x in payload]

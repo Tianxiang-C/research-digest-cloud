@@ -260,6 +260,8 @@ def _make_source_sections(chosen: dict[str, list[dict]], subs: list[dict],
         papers = []
         for record in records:
             source = clean_paper(record["paper"])
+            if opts.get("review_style") is True:
+                source["_editorial_mode"] = True
             source["matched_subscriptions"] = list(dict.fromkeys(
                 names[sid] for sid in record.get("subscriptions", [])
                 if sid in names)) or [sub["name"]]

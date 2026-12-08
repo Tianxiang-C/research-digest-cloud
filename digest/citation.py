@@ -3,6 +3,7 @@ from __future__ import annotations
 from functools import lru_cache
 import html
 from html.parser import HTMLParser
+import re
 
 from .metadata import clean_text
 
@@ -18,8 +19,12 @@ def style():
 def _name_as_csl(author: dict) -> dict:
     # Crossref supplies structured names. OpenAlex only provides display names,
     # which may not be safely split; retain as literal rather than invent surnames.
-    if author.get("family"):
+    if author.get("family") and author.get("given"):
         return {"family": author["family"], "given": author.get("given", "")}
+    if author.get("family"):
+        # A family-only multiword name may be a corporate author; preserve it
+        # literally rather than rendering a malformed trailing comma.
+        return {"literal": author["family"]}
     # Crossref sometimes sends organization names as literal creators.
     return {"literal": author.get("literal") or author.get("name") or "Unknown author"}
 
@@ -30,16 +35,30 @@ def _format_apa(paper: dict, output: str) -> str:
     from citeproc.source.json import CiteProcJSON
     doi = paper.get("doi") or ""
     year = paper.get("year")
+    editorial_mode = paper.get("_editorial_mode") is True
+    raw_type = " ".join(str(paper.get(k) or "") for k in
+                        ("openalex_type", "raw_type", "crossref_type")).casefold()
+    is_thesis = editorial_mode and ("dissertation" in raw_type or "thesis" in raw_type)
     ref: dict = {
-        "id": "ref", "type": "article-journal", "title": clean_text(paper.get("title")) or "Untitled",
+        "id": "ref", "type": "thesis" if is_thesis else "article-journal",
+        "title": clean_text(paper.get("title")) or "Untitled",
         "author": [_name_as_csl(a) for a in (paper.get("csl_authors") or paper.get("authors") or [])],
     }
+    if is_thesis:
+        ref["genre"] = "Thesis"
+        source_name = clean_text(paper.get("journal") or "")
+        institution = clean_text(paper.get("institution") or source_name.split(" - ", 1)[0])
+        if institution:
+            ref["publisher"] = institution
     if year:
         ref["issued"] = {"date-parts": [[int(year)]]}
-    if paper.get("journal"):
+    if paper.get("journal") and not is_thesis:
         ref["container-title"] = clean_text(paper["journal"])
     if paper.get("volume"):
-        ref["volume"] = str(paper["volume"])
+        volume = str(paper["volume"]).strip()
+        if editorial_mode:
+            volume = re.sub(r"^(?:vol(?:ume)?\.?\s*)", "", volume, flags=re.I)
+        ref["volume"] = volume
     if paper.get("issue"):
         ref["issue"] = str(paper["issue"])
     pages = str(paper.get("pages") or "").strip()
@@ -49,7 +68,6 @@ def _format_apa(paper: dict, output: str) -> str:
     # Publishers sometimes encode a single article ID as both first and
     # last page. Do not print the duplicate range "8902–8902".
     if pages:
-        import re
         m = re.fullmatch(r"(.+?)[-–]\1", pages)
         if m:
             pages = m.group(1)

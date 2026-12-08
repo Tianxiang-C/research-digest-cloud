@@ -204,3 +204,35 @@ def test_no_false_claim_of_verified_context_from_matching_number_alone():
     safe, warning = q.audit_claim(
         "报告中的解释率为0.32。", p())
     assert safe and not warning
+
+
+def test_editorial_direction_guard_rejects_false_bidirectional_summary_only_in_editorial_mode():
+    source = p(abstract=(
+        "Physical activity predicted lower emotional eating. "
+        "The reverse associations were not statistically significant."
+    ))
+    claim = "体力活动与情绪性进食存在双向纵向关联。"
+    safe, warning = q.audit_claim(claim, source, strict_direction=True)
+    assert safe == q.HIDDEN_TEXT and warning == q.HIDDEN_NOTE
+    # Existing non-editorial behavior remains unchanged until the user opts in.
+    safe, warning = q.audit_claim(claim, source)
+    assert safe == claim and not warning
+    reciprocal = p(abstract=(
+        "Physical activity predicted lower emotional eating, and "
+        "emotional eating predicted lower physical activity."
+    ))
+    safe, warning = q.audit_claim(claim, reciprocal, strict_direction=True)
+    assert safe == claim and not warning
+
+
+def test_editorial_daily_ai_validation_hides_asymmetric_result_mislabelled_bidirectional():
+    source = p(abstract=(
+        "Physical activity predicted lower emotional eating. "
+        "The reverse associations were not statistically significant."
+    ))
+    result = daily_ai._validate(
+        day("体力活动与情绪性进食存在双向纵向关联。"),
+        [source], strict_direction=True,
+    )
+    assert result["papers"][0]["summary"] == q.HIDDEN_TEXT
+    assert result["papers"][0]["quality_note"] == q.HIDDEN_NOTE

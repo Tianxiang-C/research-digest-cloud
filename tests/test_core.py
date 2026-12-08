@@ -127,3 +127,53 @@ def test_html_escape_and_summary_sections(monkeypatch):
     assert "<img src=x onerror" not in page
     assert "本周的研究发现" in page
     assert "10.1/abc" in md
+
+
+def test_editorial_apa7_formats_dissertations_and_normalizes_volume_prefix():
+    import pytest
+    pytest.importorskip("citeproc")
+    pytest.importorskip("citeproc_styles")
+    thesis = {
+        "title": "Orthorexia nervosa and related factors",
+        "year": 2022,
+        "authors": [{"name": "Ilgun Bilekli Bilger"}],
+        "journal": "Hacettepe University - AVESIS",
+        "openalex_type": "dissertation",
+        "source_type": "repository",
+        "landing_page": "https://avesis.example.edu.tr/thesis",
+        "_editorial_mode": True,
+    }
+    thesis_ref = apa7(thesis)
+    assert "Thesis" in thesis_ref
+    assert "Hacettepe University" in thesis_ref
+    assert "Hacettepe University - AVESIS" not in thesis_ref
+
+    article = {
+        "title": "A longitudinal study",
+        "year": 2026,
+        "csl_authors": [{"family": "Zhou", "given": "A"}],
+        "journal": "Psychology Research and Behavior Management",
+        "volume": "Volume 19",
+        "doi": "10.5555/volume-test",
+        "_editorial_mode": True,
+    }
+    article_ref = apa7(article)
+    assert "Volume 19" not in article_ref
+    assert "19" in article_ref
+
+
+def test_corporate_author_without_given_name_is_not_rendered_with_trailing_comma():
+    import pytest
+    pytest.importorskip("citeproc")
+    pytest.importorskip("citeproc_styles")
+    paper = {
+        "title": "Translation and evidence synthesis",
+        "year": 2026,
+        "csl_authors": [{"family": "Cadenza Academic Translations", "given": ""}],
+        "journal": "Example Journal",
+        "volume": "1",
+        "doi": "10.5555/corporate-author",
+    }
+    citation = apa7(paper)
+    assert "Cadenza Academic Translations" in citation
+    assert "Cadenza Academic Translations, ." not in citation

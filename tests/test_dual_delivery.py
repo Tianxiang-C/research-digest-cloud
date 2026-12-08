@@ -263,3 +263,41 @@ def test_weekly_smtp_failure_keeps_daily_receipts_and_retries_safely(
     assert state["dual_delivery"].get("last_weekly_at")
     assert len([r for r in state["papers"].values()
                 if r.get("weekly_reviewed_at")]) == 6
+
+@pytest.mark.parametrize("mode,preview_cap", [
+    ("preview-daily-ai", 0),
+    ("preview-editorial", 0),
+    ("preview-editorial", 2),
+])
+def test_ai_previews_use_separate_openalex_content_cap(
+        mode, preview_cap, monkeypatch, tmp_path):
+    cfg, state, subs = setup(1)
+    cfg["settings"]["fulltext"] = {
+        "enabled": True,
+        "openalex_max_content_files": 12,
+        "preview_openalex_max_content_files": preview_cap,
+    }
+    captured = {}
+
+    def choose(_state, _subs, _cap, _settings=None, **kwargs):
+        record = {"paper": paper(999), "subscriptions": ["topic"]}
+        return {s["id"]: ([record] if s["id"] == "topic" else [])
+                for s in _subs}
+
+    def render(_selected, _subs, _now, _settings, _opts, *, cfg=None,
+               use_ai=False, history_preview=False):
+        captured["cap"] = cfg["settings"]["fulltext"]["openalex_max_content_files"]
+        captured["runtime"] = cfg.get("_oa_runtime")
+        return "<html/>", "# preview"
+
+    monkeypatch.setattr(dual, "select_daily", choose)
+    monkeypatch.setattr(dual, "render_daily", render)
+    monkeypatch.setattr(dual, "persist_report", lambda *args: None)
+    runtime = {"quota_before": {"key_status": "verified",
+                                "daily_remaining_usd": 0.8}}
+    cfg["_oa_runtime"] = runtime
+    dual.run_dual(cfg, state, MONDAY, subs, tmp_path / "state.json",
+                  tmp_path / "reports", mode=mode)
+    assert captured["cap"] == min(12, preview_cap)
+    assert captured["runtime"] is runtime
+    assert cfg["settings"]["fulltext"]["openalex_max_content_files"] == 12

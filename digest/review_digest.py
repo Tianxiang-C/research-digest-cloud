@@ -702,6 +702,8 @@ def synthesize_issue(items: list[dict], cfg: dict, *, use_ai: bool) -> tuple[lis
                   + json.dumps(payload(group), ensure_ascii=False))
         result = request(SYSTEM, prompt,
                          lambda raw: validate(raw, group, require_cross_reference=True), 3000)
+        if result is not None and use_ai and enabled(cfg.get("settings") or {}):
+            result = _verify_synthesis_result(result, group, cfg, stats, deadline)
         if result is None and len(group) > 1 and extra >= 2:
             mid = len(group) // 2
             queue[0:0] = [group[:mid], group[mid:]]
@@ -905,6 +907,11 @@ def render_review(sections: list[tuple], now: datetime, cfg: dict, *,
             ending += (f" 原文独立核验：候选 {source_audit.get('eligible',0)} 篇，"
                        f"通过 {source_audit.get('supported',0)} 篇，未通过 {source_audit.get('rejected',0)} 篇，"
                        f"核验失败 {source_audit.get('failed',0)} 篇。")
+        synthesis_audit = diagnostic.get("cross_reference_verification") or {}
+        if synthesis_audit.get("eligible", 0):
+            ending += (f" 跨文献句原文核验：候选 {synthesis_audit.get('eligible',0)} 句，"
+                       f"通过 {synthesis_audit.get('supported',0)} 句，未通过 {synthesis_audit.get('rejected',0)} 句，"
+                       f"核验失败 {synthesis_audit.get('failed',0)} 句。")
         reasons = "、".join(f"{k}={v}" for k,v in sorted(diagnostic.get("errors",{}).items())) or "无"
         ending += (f" 综合诊断：{integrated_count}/{diagnostic.get('eligible',0)} 篇可综合论文，"
                    f"主题分组 {diagnostic.get('grouping')}，成功组 {diagnostic.get('successful_groups',0)}，"

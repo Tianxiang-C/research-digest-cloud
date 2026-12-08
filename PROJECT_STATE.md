@@ -5,7 +5,7 @@
 ## 1. 版本与架构
 
 - 当前生产基线：**v0.9.7.1**（2026-11-24，旧仓库 README/CHANGELOG）。
-- 新源码仓库：`research-digest-cloud`，main；已公开并启用生产调度。截至 2026-12-08 多次 schedule 运行成功，私人运行状态确认日报/周报 SMTP 接受；新版综述式正文策略尚未切换。当前 main：`5dcef41eedf12ff915009bbae0c35b5e5773dced`（PR #22 合并后）；PR #21 合并提交 `589b04ab2d1308f2f223e3ffb781f3c7b38a0a20`，PR #22 合并提交 `5dcef41eedf12ff915009bbae0c35b5e5773dced`。迁移代码基线 `0ea8c07a23e79b98f2fe453e1270672998e31ca1`，迁移文档基线 `8cabc9f8124ad70eae3fdd379aef63ef5f206ab3`。
+- 新源码仓库：`research-digest-cloud`，main；已公开并启用生产调度。截至 2026-12-08 多次 schedule 运行成功，私人运行状态确认日报/周报 SMTP 接受；新版综述式正文策略尚未切换。当前 Editorial 代码基线：`5dcef41eedf12ff915009bbae0c35b5e5773dced`（PR #22）；第 11 次无邮件预览触发提交：`29a0f6edabf5d8636f6d9666b16e7189a8346db9`。PR #21 合并提交 `589b04ab2d1308f2f223e3ffb781f3c7b38a0a20`，PR #22 合并提交 `5dcef41eedf12ff915009bbae0c35b5e5773dced`。迁移代码基线 `0ea8c07a23e79b98f2fe453e1270672998e31ca1`，迁移文档基线 `8cabc9f8124ad70eae3fdd379aef63ef5f206ab3`。
 - 旧仓库：`research-digest`，main，始终 Private；私人数据存储及 Cloudflare 控制台写入目标，旧 Actions 已停用（用户 CLI 确认）。
 - 2026-12-03 已通过 GitHub 元数据核实新源码仓库 Public，旧数据仓库 Private。
 - Cloudflare 管理控制台继续使用既有 Worker 与旧私人仓库写入目标；已接入公开源码仓库的自动构建。最新部署版本 `18eb375a-2e12-446f-b83f-4277f5b7a6a4`，100% 流量；原 OAuth、ASSETS 与私人仓库绑定已回读核对。学术文摘 favicon 已改为靛蓝色论文＋放大镜，与湖工借阅图标区分。
@@ -324,3 +324,13 @@
 - PR #22 CI [run 48063877498](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/48063877498) success：Python 314 passed（5 warnings）、Node 49 passed、公开源码安全检查通过。合并后 main push CI [run 48078670063](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/48078670063) 同样 success：Python 314 passed（5 warnings）、Node 49 passed、安全检查通过。
 - 下一步使用受控入口运行真实无邮件 Editorial Preview，重点确认跨文献句能否具体比较变量路径，且每篇论文的独立原文引句均支持其对应分句。若综合质量仍不达标，宁可回退独立摘要，不降低证据标准。
 - 正式日报/周报、SMTP、私人订阅、投递回执、生产调度及 Cloudflare 均未修改；新版综述仍未启用。
+
+## 48. PR #22 合并后的真实预览结果（2026-12-08）
+
+- 用户同意后，PR #22 已合并；合并后 main CI [run 48078670063](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/48078670063) success：Python 314 passed（5 warnings）、Node 49 passed、公开源码安全检查通过。
+- 受控入口第 11 次无邮件 Editorial Preview [run 48078973357](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/48078973357) completed/success。私人预览报告已保存于旧 Private 仓库；私人提交 `652877f62fe0fd018185819f980ebb7b15ad0d42`。公开仓库只记录汇总诊断，不保存报告或缓存。
+- 本轮精选 15 篇；单篇解读输入 13、完成 13，存疑 1、标题级 1；原文独立核验候选 11 篇，通过 8 篇、未通过 3 篇、核验失败 0。
+- 模型分组阶段成功返回 5 组：其中 1 个四篇比较组（缓存分组结果 IDs R1/R2/R3/R9）及 4 个单篇组。随后主题组综合生成未成功：generation attempts 5、splits 3、successful groups 0、independent summaries 8；错误类别为 JSON 2 次、schema 1 次。最终跨文献综合句 0/0，整期润色未尝试。由此可知分组规划并非完全失败，主要阻塞发生在组内综述生成/校验阶段。
+- 本轮没有形成可交付的跨文献综合，因此 PR #22 新增的“具体变量路径比较”要求尚未在真实跨文献句上完成验收；也没有有效候选句进入独立逐句原文核验。仅凭 CI 通过不能判定真实综述质量合格。当前日志仅保留有限错误类别，未持久化模型原始失败响应；尚不能确定 schema 错误是否由新增构念检查直接触发。
+- 运行日志确认 push 触发模式为 `preview-editorial`、`PRODUCTION_ENABLED=false`，SMTP 环境变量为空；报告及 AI 缓存仅写入原私人仓库。未发送邮件，未修改私人订阅、投递回执、扫描基线、生产调度或 Cloudflare。新版整期综述仍未启用。
+- 下一步：针对组内生成阶段排查 JSON/schema 失败原因，特别检查多论文组的输出结构、句长/字符限制、证据校验与构念别名守卫之间的交互；增加不包含原文或私人内容的有限诊断，避免将原始模型响应写入公开日志或持久缓存。修复后先运行针对性测试，再进行下一次真实无邮件预览。

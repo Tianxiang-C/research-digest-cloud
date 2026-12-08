@@ -437,3 +437,75 @@ def test_core_title_focus_prioritizes_pertinent_work():
     from digest.ranking import review_focus
     assert review_focus({"title":"Depressive symptoms and eating behaviors"}, {}) > review_focus({"title":"Longitudinal hotel loyalty"}, {})
     assert review_focus({"title":"Novel music intervention"}, {"ranking":{"priority_terms":["music intervention"]}})>0
+
+
+def test_review_validator_checks_direction_against_original_abstract():
+    item = {
+        "ref": "R1",
+        "paper": {"key": "doi:direction", "abstract": (
+            "Physical activity predicted lower emotional eating. "
+            "The reverse associations were not statistically significant."
+        )},
+        "note": {"summary": "研究涉及体力活动与情绪性进食。", "evidence_level": "摘要级"},
+        "contexts": [],
+    }
+    raw = {"paragraphs": [{"sentences": [{
+        "text": "体力活动与情绪性进食存在双向纵向关联。", "refs": ["R1"]
+    }]}]}
+    with pytest.raises(ValueError, match="证据核验"):
+        review.validate(json.dumps(raw, ensure_ascii=False), [item])
+
+
+def test_review_validator_allows_up_to_six_distinct_theme_paragraphs():
+    items = [{
+        "ref": f"R{i}",
+        "paper": {"key": f"doi:theme-{i}", "abstract": "A study examined a separate topic."},
+        "note": {"summary": "研究考察一个独立主题。", "evidence_level": "摘要级"},
+        "contexts": [],
+    } for i in range(1, 7)]
+    raw = {"paragraphs": [{
+        "sentences": [{"text": f"本项研究考察第{i}类独立问题。", "refs": [f"R{i}"]}]
+    } for i in range(1, 7)]}
+    assert review.validate(json.dumps(raw, ensure_ascii=False), items) == raw
+
+
+def test_final_polish_cannot_be_accepted_when_it_only_repeats_paper_by_paper_sentences(monkeypatch):
+    items = [{
+        "ref": f"R{i}",
+        "paper": {"key": f"doi:polish-{i}", "title": f"Topic {i}",
+                  "abstract": "The study examines a distinct research topic."},
+        "note": {"summary": "研究关注一个独立问题。", "evidence_level": "摘要级"},
+        "contexts": [],
+    } for i in range(1, 10)]
+
+    def fake_generate(system, prompt, cfg, **kwargs):
+        if system == review.GROUP_SYSTEM:
+            groups = {"groups": [
+                ["R1", "R2", "R3"], ["R4", "R5", "R6"], ["R7", "R8", "R9"]
+            ]}
+            return kwargs["validate"](json.dumps(groups, ensure_ascii=False))
+        payload = json.loads(prompt.split("\\n", 1)[1])
+        if "draft" in payload:
+            draft = payload["draft"]
+            by_paragraph = {}
+            for row in draft:
+                by_paragraph.setdefault(row["paragraph"], []).append({
+                    "text": row["text"], "refs": row["refs"]
+                })
+            repeated = {"paragraphs": [
+                {"sentences": rows} for rows in by_paragraph.values()
+            ]}
+            return kwargs["validate"](json.dumps(repeated, ensure_ascii=False))
+        refs = [x["ref"] for x in payload]
+        repeated = {"paragraphs": [{"sentences": [
+            {"text": "研究考察一个独立研究问题。", "refs": [ref]} for ref in refs
+        ]}]}
+        return kwargs["validate"](json.dumps(repeated, ensure_ascii=False))
+
+    monkeypatch.setattr(review, "generate", fake_generate)
+    cfg = {}
+    rows, integrated = review.synthesize_issue(items, cfg, use_ai=True)
+    assert integrated
+    assert cfg["_review_diagnostics"]["polish"] == "retained_verified_groups"
+    assert cfg["_review_diagnostics"]["multi_reference_sentences"] == 0
+    assert cfg["_review_diagnostics"]["single_reference_sentences"] == 9

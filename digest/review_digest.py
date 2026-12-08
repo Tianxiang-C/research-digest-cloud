@@ -89,7 +89,7 @@ def prepare(sections: list[tuple]) -> tuple[list[dict], list[dict]]:
 
 
 def _safe_note(item: dict) -> str:
-    note = item["note"] or {}
+    note = item.get("note") or {}
     if note.get("quality_note") or note.get("evidence_level") == "标题级":
         return ""
     return " ".join(str(note.get(k) or "") for k in

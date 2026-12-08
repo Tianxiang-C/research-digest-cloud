@@ -281,7 +281,7 @@
 - 第二轮内容核验确认：方向性修正有效（Liu et al. 的反向路径仍明确为不显著）；但整期润色不能仅凭字数缩短验收。PR #15 已合并，要求润色至少减少句子数或增加跨文献引文句；非综述模式的恢复检查保持旧行为。回归测试覆盖“仅缩短、不综合”的失败情形。
 - PR #16 已合并：主题规划不再把不同领域论文塞进少数宽泛分组；多篇组必须至少生成一句引用两篇及以上来源的综合判断，否则校验失败并拆为独立研究。无共同主题的单篇研究保留为独立摘要，不强行建立联系。分组最多四篇；单篇组不额外调用模型。整期润色只在已有跨文献综合时运行。
 - PR #17 已合并：允许核心构念或研究关系相同的论文跨年龄、性别、地区及样本群体比较，并要求综述明确交代样本、设计与测量差异；仅共享宽泛领域或统计方法仍不足以合并。
-- [PR #16 CI 48031234156](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/48031234156) 与 [PR #17 CI 48031973524](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/48031973524) 均 success；Python 296 passed（5 warnings），Node 49 passed，公开源码安全检查通过。PR #17 合并后 main 为 `d46d233fb032b825b545afa25033e246e21dc430)，合并后 CI 48032086756 success。
+- [PR #16 CI 48031234156](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/48031234156) 与 [PR #17 CI 48031973524](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/48031973524) 均 success；Python 296 passed（5 warnings），Node 49 passed，公开源码安全检查通过。PR #17 合并后 main 为 `d46d233fb032b825b545afa25033e246e21dc430`，合并后 CI 48032086756 success。
 - [真实无邮件预览 48031512796](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/48031512796) success，私人报告 `reports/preview-editorial-2026-12-08_1738.md`。精选 15 篇；12 篇具备可综合解读；其中 2 篇进入一个跨研究主题组，10 篇作为独立研究摘要；跨文献综合句 1/4，单篇引文句 3。Zhou et al. 与 Liu et al. 的 RI-CLPM 研究被整合，比较了抑郁症状与身体活动对后续情绪性进食的方向性预测。仍偏保守，未充分比较跨人群相同构念。
 - 已提交新的无邮件预览请求，等待 [run 48032199030](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/48032199030) 验证跨人群分组提示；请求只保存私人报告和 AI 缓存，不发送邮件、不写投递回执或扫描基线。结果尚未验收。
 - 所有修改均限公开源码和测试；私人订阅 YAML、生产推送频率、SMTP、投递状态及 Cloudflare 控制台配置未修改。新版综述仍未正式启用。控制台实际 GitHub 登录及设置保存/重新读取仍待用户配合验收。

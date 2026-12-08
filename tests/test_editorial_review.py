@@ -349,8 +349,42 @@ def test_review_priority_prefers_topic_to_method_only_and_reserves_oldest():
 
 def test_compact_group_limit():
     items=[{"ref":f"R{i}"} for i in range(1,10)]
+    groups={"groups":[["R1","R2"],["R3"],["R4","R5"],["R6"],["R7","R8"],["R9"]]}
+    assert review.validate_groups(json.dumps(groups),items)==groups
+    oversized={"groups":[["R1","R2","R3","R4","R5"],["R6","R7"],["R8","R9"]]}
     with pytest.raises(ValueError):
-        review.validate_groups(json.dumps({"groups":[["R1","R2"],["R3","R4"],["R5","R6"],["R7","R8"],["R9"]]}),items)
+        review.validate_groups(json.dumps(oversized),items)
+
+
+def test_local_groups_keeps_unrelated_topics_separate():
+    items=[
+        {"ref":"R1","paper":{"title":"Sleep disturbance and adolescent loneliness"}},
+        {"ref":"R2","paper":{"title":"AI anthropomorphism and consumer trust"}},
+        {"ref":"R3","paper":{"title":"Urban travel behavior and neighborhood accessibility"}},
+    ]
+    groups=review._local_groups(items)
+    assert [[x["ref"] for x in group] for group in groups]==[["R1"],["R2"],["R3"]]
+
+
+def test_review_validator_requires_cross_reference_for_multi_paper_group():
+    items=[
+        {"ref":"R1","paper":{"key":"a","abstract":"Physical activity predicted lower emotional eating."},
+         "note":{"summary":"体力活动预测后续情绪性进食下降","evidence_level":"摘要级"},"contexts":[]},
+        {"ref":"R2","paper":{"key":"b","abstract":"Physical activity predicted lower emotional eating."},
+         "note":{"summary":"体力活动预测后续情绪性进食下降","evidence_level":"摘要级"},"contexts":[]},
+    ]
+    paper_by_paper={"paragraphs":[
+        {"sentences":[{"text":"体力活动预测后续情绪性进食下降。","refs":["R1"]}]},
+        {"sentences":[{"text":"体力活动预测后续情绪性进食下降。","refs":["R2"]}]},
+    ]}
+    with pytest.raises(ValueError,match="跨文献综合句"):
+        review.validate(json.dumps(paper_by_paper,ensure_ascii=False),items,
+                        require_cross_reference=True)
+    synthesized={"paragraphs":[{"sentences":[
+        {"text":"两项研究均发现体力活动预测后续情绪性进食下降。","refs":["R1","R2"]}
+    ]}]}
+    assert review.validate(json.dumps(synthesized,ensure_ascii=False),items,
+                           require_cross_reference=True)==synthesized
 
 
 def test_polish_failure_keeps_verified_groups(monkeypatch):
@@ -359,17 +393,20 @@ def test_polish_failure_keeps_verified_groups(monkeypatch):
             "contexts":[]} for i in range(1,10)]
     def fake(system,prompt,cfg,**kwargs):
         if system==review.GROUP_SYSTEM:
-            return kwargs["validate"](json.dumps({"groups":[["R1","R2","R3","R4"],["R5","R6","R7","R8","R9"]]}))
+            groups={"groups":[["R1","R2","R3","R4"],["R5","R6","R7","R8"],["R9"]]}
+            return kwargs["validate"](json.dumps(groups))
         if prompt.startswith("将已核验"):
             raise RuntimeError("synthetic failure")
         refs=[x["ref"] for x in json.loads(prompt.split("\n",1)[1])]
         return kwargs["validate"](json.dumps({"paragraphs":[{"sentences":[
-            {"text":"研究关注身体意象相关问题","refs":refs[i:i+4]}
+            {"text":"相关研究共同关注身体意象方面的问题","refs":refs[i:i+4]}
             for i in range(0,len(refs),4)]}]}))
     monkeypatch.setattr(review,"generate",fake)
     cfg={}
     rows,ok=review.synthesize_issue(items,cfg,use_ai=True)
     assert ok and cfg["_review_diagnostics"]["polish"]=="retained_verified_groups"
+    assert cfg["_review_diagnostics"]["integrated"]==8
+    assert cfg["_review_diagnostics"]["singleton_groups"]==1
     assert {r for row in rows for r in row["refs"]}=={x["ref"] for x in items}
 
 
@@ -379,7 +416,8 @@ def test_polish_accepts_shorter_complete_rewrite(monkeypatch):
             "contexts":[]} for i in range(1,10)]
     def fake(system,prompt,cfg,**kwargs):
         if system==review.GROUP_SYSTEM:
-            return kwargs["validate"](json.dumps({"groups":[["R1","R2","R3","R4"],["R5","R6","R7","R8","R9"]]}))
+            groups={"groups":[["R1","R2","R3","R4"],["R5","R6","R7","R8"],["R9"]]}
+            return kwargs["validate"](json.dumps(groups))
         if prompt.startswith("将已核验"):
             refs=[x["ref"] for x in items]
             return kwargs["validate"](json.dumps({"paragraphs":[{"sentences":[
@@ -387,8 +425,8 @@ def test_polish_accepts_shorter_complete_rewrite(monkeypatch):
                 for i in range(0,len(refs),4)]}]}))
         refs=[x["ref"] for x in json.loads(prompt.split("\n",1)[1])]
         return kwargs["validate"](json.dumps({"paragraphs":[{"sentences":[
-            {"text":"相关研究共同关注身体意象方面的问题","refs":[ref]}
-            for ref in refs]}]}))
+            {"text":"相关研究共同关注身体意象方面的问题","refs":refs[i:i+2]}
+            for i in range(0,len(refs),2)]}]}))
     monkeypatch.setattr(review,"generate",fake)
     cfg={}
     rows,ok=review.synthesize_issue(items,cfg,use_ai=True)

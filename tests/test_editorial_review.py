@@ -493,7 +493,10 @@ def test_final_polish_cannot_be_accepted_when_it_only_repeats_paper_by_paper_sen
                     "text": row["text"], "refs": row["refs"]
                 })
             repeated = {"paragraphs": [
-                {"sentences": rows} for rows in by_paragraph.values()
+                {"sentences": [
+                    {"text": "研究涉及独立问题。", "refs": row["refs"]}
+                    for row in rows
+                ]} for rows in by_paragraph.values()
             ]}
             return kwargs["validate"](json.dumps(repeated, ensure_ascii=False))
         refs = [x["ref"] for x in payload]

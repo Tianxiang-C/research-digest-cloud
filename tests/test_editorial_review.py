@@ -464,7 +464,7 @@ def test_review_validator_allows_up_to_six_distinct_theme_paragraphs():
         "contexts": [],
     } for i in range(1, 7)]
     raw = {"paragraphs": [{
-        "sentences": [{"text": f"本项研究考察第{i}类独立问题。", "refs": [f"R{i}"]}]
+        "sentences": [{"text": f"本项研究考察第{['一','二','三','四','五','六'][i-1]}类独立问题。", "refs": [f"R{i}"]}]
     } for i in range(1, 7)]}
     assert review.validate(json.dumps(raw, ensure_ascii=False), items) == raw
 
@@ -484,7 +484,7 @@ def test_final_polish_cannot_be_accepted_when_it_only_repeats_paper_by_paper_sen
                 ["R1", "R2", "R3"], ["R4", "R5", "R6"], ["R7", "R8", "R9"]
             ]}
             return kwargs["validate"](json.dumps(groups, ensure_ascii=False))
-        payload = json.loads(prompt.split("\\n", 1)[1])
+        payload = json.loads(prompt.split("\n", 1)[1])
         if "draft" in payload:
             draft = payload["draft"]
             by_paragraph = {}

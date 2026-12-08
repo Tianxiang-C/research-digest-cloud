@@ -481,7 +481,7 @@ def render_review(sections: list[tuple], now: datetime, cfg: dict, *,
                  f"另有 {diagnostic.get('singleton_groups',0)} 篇作为独立研究摘要呈现。"
                  "各主题之间不推断未经证实的联系。")
     else:
-        intro = (f"未形成可安全核验的跨文献综合；以下为 {diagnostic.get('singleton_groups',0)} 篇独立研究摘要"
+        intro = (f"综合未生成：未形成可安全核验的跨文献综合；以下为 {diagnostic.get('singleton_groups',0)} 篇独立研究摘要"
                  "及其他可得书目信息，不推断缺失的研究结果。")
     if fallback_count:
         intro += f" 另保留 {fallback_count} 篇未能完成综合、但通过基础核验的单篇发现。"

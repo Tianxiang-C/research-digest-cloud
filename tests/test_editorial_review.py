@@ -387,8 +387,8 @@ def test_polish_accepts_shorter_complete_rewrite(monkeypatch):
                 for i in range(0,len(refs),4)]}]}))
         refs=[x["ref"] for x in json.loads(prompt.split("\n",1)[1])]
         return kwargs["validate"](json.dumps({"paragraphs":[{"sentences":[
-            {"text":"相关研究共同关注身体意象方面的问题","refs":refs[i:i+4]}
-            for i in range(0,len(refs),4)]}]}))
+            {"text":"相关研究共同关注身体意象方面的问题","refs":[ref]}
+            for ref in refs]}]}))
     monkeypatch.setattr(review,"generate",fake)
     cfg={}
     rows,ok=review.synthesize_issue(items,cfg,use_ai=True)

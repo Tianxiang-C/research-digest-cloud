@@ -669,3 +669,47 @@ def test_independent_source_audit_fails_closed_when_verifier_unavailable(monkeyp
         [item], {"settings": {"dual_delivery": {"review_style": True}}}, stats)
     assert stats["source_verification"]["failed"] == 1
     assert not review._safe_note(item)
+
+
+def test_render_daily_forwards_ephemeral_source_material_to_issue_review(monkeypatch):
+    from digest import daily_ai, dual_delivery as dual, publication, ranking
+
+    key = "doi:10.1234/daily-source"
+    source_paper = {
+        "key": key, "doi": "10.1234/daily-source",
+        "title": "A longitudinal study", "abstract": "Short abstract",
+    }
+    analysis = {"overview": "", "papers": []}
+    sections = [({"id": "topic", "name": "Body image"}, [source_paper], analysis)]
+    transient = {
+        key: {"abstract": "Complete abstract.",
+              "_ai_fulltext": "[Results] Verbatim result excerpt.",
+              "_ai_evidence_level": "全文节选级"},
+    }
+    monkeypatch.setattr(dual, "_make_source_sections", lambda *a, **k: sections)
+    monkeypatch.setattr(review, "prepare", lambda *_: ([{
+        "paper": source_paper, "contexts": [],
+    }], []))
+    monkeypatch.setattr(publication, "publication_kind", lambda *_: "journal_article")
+    monkeypatch.setattr(ranking, "review_focus", lambda *_: 0)
+    monkeypatch.setattr(daily_ai, "summarize_daily", lambda *a, **k: {
+        "overview": "preview", "papers": [{"key": key, "summary": "研究报告了结果。"}],
+        "_source_material": transient,
+    })
+    captured = {}
+
+    def capture(sections, *args, **kwargs):
+        captured["analysis"] = sections[0][2]
+        return "html", "markdown"
+
+    monkeypatch.setattr(review, "render_review", capture)
+    result = dual.render_daily(
+        {}, [{"id": "topic", "name": "Body image"}],
+        datetime(2026, 12, 8), {"dual_delivery": {"review_style": True}},
+        {"daily_ai_enabled": True, "daily_ai_max_records": 1, "daily_ai_batch_size": 1},
+        cfg={"settings": {"dual_delivery": {"review_style": True}}},
+        use_ai=True,
+    )
+    assert result == ("html", "markdown")
+    assert captured["analysis"]["_source_material"] == transient
+    assert "_ai_fulltext" not in source_paper

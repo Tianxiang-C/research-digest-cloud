@@ -770,8 +770,10 @@ def prepare_ai_inputs(papers: list[dict], cfg: dict, *,
     # Share one HTTP session and one content budget across all sections in
     # this process. Scanning can seed the same session before report generation.
     runtime = cfg.setdefault("_oa_runtime", {})
-    content_budget = runtime.setdefault(
-        "content_budget", _initial_content_budget(opts, runtime))
+    content_budget = runtime.get("content_budget")
+    if content_budget is None:
+        content_budget = _initial_content_budget(opts, runtime)
+        runtime["content_budget"] = content_budget
     http = runtime.get("http")
     if http is None:
         from .source import session

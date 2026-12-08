@@ -47,3 +47,12 @@ The group planner should not default to one singleton per paper when multiple st
 The synthesis must explicitly compare the distinct relationships and their directions; it must not imply that the studies tested the same path or found identical effects. The sentence-level source audit remains mandatory: each cited paper must provide its own verbatim evidence for the clause attributed to it. Mentioning a construct only in background text is insufficient. Shared methods, broad discipline, or sample descriptors alone still cannot justify grouping.
 
 This adjustment aims to reduce over-segmentation without weakening source verification. A failed comparison still falls back to independent summaries.
+
+
+## Eighth pass: require specific variable-path comparisons
+
+The live preview after the comparative-grouping change formed a two-paper group, but its only multi-reference sentence still foregrounded the shared RI-CLPM method and summarized findings vaguely as selective or non-significant paths. Although the sentence-level source audit found literal support in both papers, this is not sufficiently informative synthesis.
+
+Every multi-reference sentence must now identify the concrete constructs or variable paths contributed by each cited paper and explicitly compare their directions, significance, or differences. A true but generic statement about a shared model or broad pattern is not enough. The independent source audit must also reject such statements as uncertain rather than treating factual method agreement as a successful synthesis.
+
+A deterministic editorial guard uses the existing curated construct aliases: when papers contain distinct recognized constructs, the sentence must mention at least one paper-specific construct from each source; when the papers share the same recognized constructs, the sentence must still name at least two constructs. This guard is deliberately conservative and depends on alias coverage; papers outside the alias list continue to rely on the model's source-level audit. It must never relax the per-paper verbatim evidence requirement.

@@ -915,3 +915,61 @@ def test_cross_reference_audit_accepts_comparison_of_distinct_paths_on_shared_co
     assert checked is not None
     assert len(checked["paragraphs"][0]["sentences"]) == 4
     assert stats["cross_reference_verification"]["supported"] == 1
+
+def test_review_validator_rejects_vague_selective_path_summary_for_distinct_studies():
+    items = [
+        {"ref": "R1", "paper": {
+            "key": "kim",
+            "title": "Body image and depressive symptoms in adolescents",
+            "abstract": "The study used RI-CLPM. Within-person body image and depressive symptoms were reciprocally associated; perceived weight status did not predict later body image or depressive symptoms."
+        }, "note": {
+            "summary": "身体意象与抑郁症状存在个体内互惠关联；感知体重偏重对后续身体意象和抑郁症状的预测均不显著",
+            "evidence_level": "摘要级"
+        }, "contexts": []},
+        {"ref": "R2", "paper": {
+            "key": "zhou",
+            "title": "Depressive symptoms, expressive suppression and eating behaviors in Chinese adolescents",
+            "abstract": "Depressive symptoms predicted later expressive suppression and eating behaviors; reverse paths from eating behavior to depressive symptoms were not significant."
+        }, "note": {
+            "summary": "抑郁症状预测后续情绪表达抑制及饮食行为，未发现饮食行为反向预测抑郁症状",
+            "evidence_level": "全文节选级"
+        }, "contexts": []},
+    ]
+    vague = {"paragraphs": [{"sentences": [{
+        "text": "两项研究均运用随机截距交叉滞后面板模型，发现特定心理与行为变量之间的前瞻性预测路径表现出选择性或不再显著。",
+        "refs": ["R1", "R2"]
+    }]}]}
+    with pytest.raises(ValueError, match="具体变量关系"):
+        review.validate(json.dumps(vague, ensure_ascii=False), items)
+
+
+def test_review_validator_accepts_specific_comparison_of_distinct_paths():
+    items = [
+        {"ref": "R1", "paper": {
+            "key": "kim",
+            "title": "Body image and depressive symptoms in adolescents",
+            "abstract": "The study used RI-CLPM. Within-person body image and depressive symptoms were reciprocally associated; perceived weight status did not predict later body image or depressive symptoms."
+        }, "note": {
+            "summary": "身体意象与抑郁症状存在个体内互惠关联；感知体重偏重对后续身体意象和抑郁症状的预测均不显著",
+            "evidence_level": "摘要级"
+        }, "contexts": []},
+        {"ref": "R2", "paper": {
+            "key": "zhou",
+            "title": "Depressive symptoms, expressive suppression and eating behaviors in Chinese adolescents",
+            "abstract": "Depressive symptoms predicted later expressive suppression and eating behaviors; reverse paths from eating behavior to depressive symptoms were not significant."
+        }, "note": {
+            "summary": "抑郁症状预测后续情绪表达抑制及饮食行为，未发现饮食行为反向预测抑郁症状",
+            "evidence_level": "全文节选级"
+        }, "contexts": []},
+    ]
+    comparison = {"paragraphs": [{"sentences": [{
+        "text": "Kim和Park发现身体意象与抑郁症状存在关联，而Zhou等发现抑郁症状预测后续情绪表达抑制及饮食行为，未发现饮食行为反向预测抑郁症状。",
+        "refs": ["R1", "R2"]
+    }]}]}
+    assert review.validate(json.dumps(comparison, ensure_ascii=False), items) == comparison
+
+
+def test_editorial_prompts_require_source_specific_cross_paper_comparison():
+    assert "各自的核心变量或变量关系" in review.SYSTEM
+    assert "有信息价值的跨文献综合" in review._SYNTHESIS_AUDIT_SYSTEM
+    assert "每篇论文各自涉及的具体核心变量或变量关系" in review._SYNTHESIS_AUDIT_SYSTEM

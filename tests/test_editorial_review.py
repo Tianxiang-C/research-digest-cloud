@@ -978,9 +978,10 @@ def test_editorial_prompts_require_source_specific_cross_paper_comparison():
 def test_review_json_parser_accepts_bom_fences_and_surrounding_prose():
     fence = chr(96) * 3
     payload = {"paragraphs": [{"sentences": []}]}
-    fenced = "\\ufeff" + fence + "json\\n" + json.dumps(payload) + "\\n" + fence
+    newline = chr(10)
+    fenced = chr(0xfeff) + fence + "json" + newline + json.dumps(payload) + newline + fence
     assert review._parse_json_object(fenced) == payload
-    prefaced = "模型返回如下 JSON：\\n" + json.dumps(payload) + "\\n以上为结构化结果。"
+    prefaced = "模型返回如下 JSON：" + newline + json.dumps(payload) + newline + "以上为结构化结果。"
     assert review._parse_json_object(prefaced) == payload
 
 
@@ -1006,11 +1007,11 @@ def test_review_validators_accept_fenced_json_without_relaxing_schema():
         "refs": ["R1", "R2"]
     }]}]}
     fence = chr(96) * 3
-    raw = fence + "json\\n" + json.dumps(result, ensure_ascii=False) + "\\n" + fence
+    raw = fence + "json" + chr(10) + json.dumps(result, ensure_ascii=False) + chr(10) + fence
     assert review.validate(raw, items, require_cross_reference=True) == result
 
     groups = {"groups": [["R1", "R2"]]}
-    grouped = fence + "json\\n" + json.dumps(groups) + "\\n" + fence
+    grouped = fence + "json" + chr(10) + json.dumps(groups) + chr(10) + fence
     assert review.validate_groups(grouped, items) == groups
 
 

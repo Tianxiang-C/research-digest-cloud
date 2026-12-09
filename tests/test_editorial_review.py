@@ -13,21 +13,6 @@ def record(key, issn="", author="", date="2026-01-01"):
                       "publication_date": date}, "first_seen": date}
 
 
-def _claims(text, refs):
-    return {ref: text for ref in refs}
-
-
-def _supported_cross_audit(prompt, validate, quote):
-    payload = json.loads(prompt)
-    return validate(json.dumps({"sentences": [
-        {"id": row["id"], "status": "supported",
-         "evidence_by_ref": {
-             paper["ref"]: [quote] for paper in row["papers"]
-         }}
-        for row in payload["sentences"]
-    ]}, ensure_ascii=False))
-
-
 def test_verified_quartile_priority_and_oldest_slot():
     settings = {"editorial_priority": {"enabled": True,
         "quartile_system": "JCR", "quartile_year": 2025,
@@ -129,7 +114,7 @@ def test_daily_review_uses_real_citing_papers_and_one_global_summary(monkeypatch
                 for row in payload["sentences"]
             ]}, ensure_ascii=False))
         return kwargs["validate"](json.dumps({"paragraphs":[{"sentences":[{"text":"这些研究共同发现身体意象与进食行为存在相关关系",
-                                                             "refs":["R1","R2"],"claims_by_ref":_claims("身体意象与进食行为存在相关关系",["R1","R2"])}]}]}))
+                                                             "refs":["R1","R2"]}]}]}))
     monkeypatch.setattr(review,"generate",synth)
     h,m=dual.render_daily(chosen,subs,datetime(2026,1,1),cfg["settings"],
                           dual.options(cfg["settings"]),cfg=cfg,use_ai=True)
@@ -295,8 +280,7 @@ def test_theme_grouping_keeps_exact_reference_coverage():
 
 
 def test_theme_group_failure_preserves_successful_group(monkeypatch):
-    items=[{"ref":f"R{i}", "paper":{"key":str(i),"title":"Body image",
-                       "abstract":"Body image was associated with eating behavior."},
+    items=[{"ref":f"R{i}", "paper":{"key":str(i),"title":"Body image"},
             "note":{"summary":"研究关注身体意象","evidence_level":"摘要级"},
             "contexts":[]} for i in range(1,10)]
     cfg={}
@@ -304,15 +288,11 @@ def test_theme_group_failure_preserves_successful_group(monkeypatch):
         if system==review.GROUP_SYSTEM:
             return kwargs["validate"](json.dumps({"groups":[["R1","R2","R3","R4"],
                                                     ["R5","R6","R7","R8"],["R9"]]}))
-        if system == review._SYNTHESIS_AUDIT_SYSTEM:
-            return _supported_cross_audit(
-                prompt, kwargs["validate"], "Body image was associated with eating behavior.")
         material=json.loads(prompt.split("\n",1)[1])
         refs=[x["ref"] for x in material]
         if "R5" in refs:
             raise RuntimeError("synthetic transport error")
-        rows=[{"text":"研究发现身体意象与进食行为存在相关关系","refs":refs[i:i+4],
-                "claims_by_ref":_claims("研究发现身体意象与进食行为存在相关关系",refs[i:i+4])}
+        rows=[{"text":"研究发现身体意象与进食行为存在相关关系","refs":refs[i:i+4]}
               for i in range(0,len(refs),4)]
         return kwargs["validate"](json.dumps({"paragraphs":[{"sentences":rows}]}))
     monkeypatch.setattr(review,"generate",fake)
@@ -423,8 +403,7 @@ def test_review_validator_requires_cross_reference_for_multi_paper_group():
         review.validate(json.dumps(paper_by_paper,ensure_ascii=False),items,
                         require_cross_reference=True)
     synthesized={"paragraphs":[{"sentences":[
-        {"text":"两项研究均发现体力活动预测后续情绪性进食下降。","refs":["R1","R2"],
-         "claims_by_ref":_claims("体力活动预测后续情绪性进食下降",["R1","R2"])}
+        {"text":"两项研究均发现体力活动预测后续情绪性进食下降。","refs":["R1","R2"]}
     ]}]}
     assert review.validate(json.dumps(synthesized,ensure_ascii=False),items,
                            require_cross_reference=True)==synthesized
@@ -445,24 +424,18 @@ def test_review_validator_rejects_method_only_multi_reference_sentence():
 
 
 def test_polish_failure_keeps_verified_groups(monkeypatch):
-    items=[{"ref":f"R{i}","paper":{"key":str(i),"title":"Topic",
-             "abstract":"Body image was associated with eating behavior."},
+    items=[{"ref":f"R{i}","paper":{"key":str(i),"title":"Topic"},
             "note":{"summary":"研究关注身体意象","evidence_level":"摘要级"},
             "contexts":[]} for i in range(1,10)]
     def fake(system,prompt,cfg,**kwargs):
         if system==review.GROUP_SYSTEM:
             groups={"groups":[["R1","R2","R3","R4"],["R5","R6","R7","R8"],["R9"]]}
             return kwargs["validate"](json.dumps(groups))
-        if system == review._SYNTHESIS_AUDIT_SYSTEM:
-            return _supported_cross_audit(
-                prompt, kwargs["validate"], "Body image was associated with eating behavior.")
         if prompt.startswith("将已核验"):
             raise RuntimeError("synthetic failure")
         refs=[x["ref"] for x in json.loads(prompt.split("\n",1)[1])]
-        text = "相关研究共同发现身体意象与进食行为存在关联"
         return kwargs["validate"](json.dumps({"paragraphs":[{"sentences":[
-            {"text":text,"refs":refs[i:i+4],
-             "claims_by_ref":_claims("身体意象与进食行为存在关联",refs[i:i+4])}
+            {"text":"相关研究共同关注身体意象方面的问题","refs":refs[i:i+4]}
             for i in range(0,len(refs),4)]}]}))
     monkeypatch.setattr(review,"generate",fake)
     cfg={}
@@ -474,29 +447,21 @@ def test_polish_failure_keeps_verified_groups(monkeypatch):
 
 
 def test_polish_accepts_shorter_complete_rewrite(monkeypatch):
-    items=[{"ref":f"R{i}","paper":{"key":str(i),"title":"Topic",
-                       "abstract":"Body image was associated with eating behavior."},
+    items=[{"ref":f"R{i}","paper":{"key":str(i),"title":"Topic"},
             "note":{"summary":"研究关注身体意象","evidence_level":"摘要级"},
             "contexts":[]} for i in range(1,10)]
     def fake(system,prompt,cfg,**kwargs):
         if system==review.GROUP_SYSTEM:
             groups={"groups":[["R1","R2","R3","R4"],["R5","R6","R7","R8"],["R9"]]}
             return kwargs["validate"](json.dumps(groups))
-        if system == review._SYNTHESIS_AUDIT_SYSTEM:
-            return _supported_cross_audit(
-                prompt, kwargs["validate"], "Body image was associated with eating behavior.")
         if prompt.startswith("将已核验"):
             refs=[x["ref"] for x in items]
-            text = "研究发现身体意象与进食行为存在相关关系"
             return kwargs["validate"](json.dumps({"paragraphs":[{"sentences":[
-                {"text":text,"refs":refs[i:i+4],
-                 "claims_by_ref":_claims("身体意象与进食行为存在相关关系",refs[i:i+4])}
-                for i in range(0,len(refs),3)]}]}))
+                {"text":"研究发现身体意象与进食行为存在相关关系","refs":refs[i:i+4]}
+                for i in range(0,len(refs),4)]}]}))
         refs=[x["ref"] for x in json.loads(prompt.split("\n",1)[1])]
-        text = "相关研究共同发现身体意象与进食行为存在关联"
         return kwargs["validate"](json.dumps({"paragraphs":[{"sentences":[
-            {"text":text,"refs":refs[i:i+2],
-             "claims_by_ref":_claims("身体意象与进食行为存在关联",refs[i:i+2])}
+            {"text":"相关研究共同关注身体意象方面的问题","refs":refs[i:i+2]}
             for i in range(0,len(refs),2)]}]}))
     monkeypatch.setattr(review,"generate",fake)
     cfg={}
@@ -582,7 +547,7 @@ def test_final_polish_cannot_be_accepted_when_it_only_shortens_existing_synthesi
     items = [{
         "ref": f"R{i}",
         "paper": {"key": f"doi:polish-{i}", "title": f"Topic {i}",
-                  "abstract": "Body image was associated with eating behavior."},
+                  "abstract": "The study examines a distinct research topic."},
         "note": {"summary": "研究关注一个独立问题。", "evidence_level": "摘要级"},
         "contexts": [],
     } for i in range(1, 10)]
@@ -594,17 +559,13 @@ def test_final_polish_cannot_be_accepted_when_it_only_shortens_existing_synthesi
                 ["R7"], ["R8"], ["R9"]
             ]}
             return kwargs["validate"](json.dumps(groups, ensure_ascii=False))
-        if system == review._SYNTHESIS_AUDIT_SYSTEM:
-            return _supported_cross_audit(
-                prompt, kwargs["validate"], "Body image was associated with eating behavior.")
         payload = json.loads(prompt.split("\n", 1)[1])
         if "draft" in payload:
             draft = payload["draft"]
             by_paragraph = {}
             for row in draft:
                 by_paragraph.setdefault(row["paragraph"], []).append({
-                    "text": row["text"], "refs": row["refs"],
-                    **({"claims_by_ref": row["claims_by_ref"]} if "claims_by_ref" in row else {})
+                    "text": row["text"], "refs": row["refs"]
                 })
             shortened = {"paragraphs": [
                 {"sentences": [
@@ -615,8 +576,7 @@ def test_final_polish_cannot_be_accepted_when_it_only_shortens_existing_synthesi
             return kwargs["validate"](json.dumps(shortened, ensure_ascii=False))
         refs = [x["ref"] for x in payload]
         paired = {"paragraphs": [{"sentences": [
-            {"text": "两项研究均发现身体意象与进食行为存在相关关系。", "refs": refs,
-             "claims_by_ref": _claims("身体意象与进食行为存在相关关系", refs)}
+            {"text": "两项研究均发现身体意象与进食行为存在相关关系。", "refs": refs}
         ]}]}
         return kwargs["validate"](json.dumps(paired, ensure_ascii=False))
 
@@ -830,12 +790,8 @@ def test_cross_reference_audit_rejects_claim_not_supported_by_every_cited_paper(
                   "evidence_level": "全文节选级"}, "contexts": []},
     ]
     result = {"paragraphs": [{"sentences": [
-        {"text": "Zahra等发现病原体负荷未显著预测厌恶变化，而Xie等发现出行行为对态度和邻里可达性的预测强于反向路径。",
-         "refs": ["R1", "R2"],
-         "claims_by_ref": {
-             "R1": "病原体负荷未显著预测厌恶变化",
-             "R2": "出行行为对态度和邻里可达性的预测强于反向路径"
-         }},
+        {"text": "两项采用 RI-CLPM 的研究均发现交叉滞后关系大多不显著。",
+         "refs": ["R1", "R2"]},
         {"text": "病原体负荷变化未显著预测厌恶情绪变化。",
          "refs": ["R1"]},
         {"text": "出行行为对态度和邻里可达性的预测强于反向路径。",
@@ -848,6 +804,7 @@ def test_cross_reference_audit_rejects_claim_not_supported_by_every_cited_paper(
         assert len(payload["sentences"]) == 1
         return kwargs["validate"](json.dumps({"sentences": [{
             "id": "S1", "status": "contradicted",
+            "claims_by_ref": {},
             "evidence_by_ref": {"R2": [xie_quote]},
         }]}, ensure_ascii=False))
 
@@ -873,8 +830,7 @@ def test_cross_reference_audit_accepts_shared_result_with_evidence_from_each_sou
     ]
     result = {"paragraphs": [{"sentences": [
         {"text": "两项研究均发现身体意象与抑郁症状呈负向关联。",
-         "refs": ["R1", "R2"],
-         "claims_by_ref": _claims("身体意象与抑郁症状呈负向关联", ["R1", "R2"])},
+         "refs": ["R1", "R2"]},
         {"text": "第一项研究的样本为青少年。", "refs": ["R1"]},
         {"text": "第二项研究的样本为大学生。", "refs": ["R2"]},
     ]}]}
@@ -883,6 +839,10 @@ def test_cross_reference_audit_accepts_shared_result_with_evidence_from_each_sou
         assert system == review._SYNTHESIS_AUDIT_SYSTEM
         return kwargs["validate"](json.dumps({"sentences": [{
             "id": "S1", "status": "supported",
+            "claims_by_ref": {
+                "R1": "身体意象与抑郁症状呈负向关联",
+                "R2": "身体意象与抑郁症状呈负向关联",
+            },
             "evidence_by_ref": {"R1": [r1_quote], "R2": [r2_quote]},
         }]}, ensure_ascii=False))
 
@@ -892,7 +852,49 @@ def test_cross_reference_audit_accepts_shared_result_with_evidence_from_each_sou
         result, group, {}, stats, time.monotonic() + 60)
     assert checked is not None
     assert len(checked["paragraphs"][0]["sentences"]) == 3
+    assert checked["paragraphs"][0]["sentences"][0]["claims_by_ref"]["R1"] == "身体意象与抑郁症状呈负向关联"
     assert stats["cross_reference_verification"]["supported"] == 1
+
+def test_cross_reference_audit_rejects_claims_mapped_to_the_wrong_source(monkeypatch):
+    sleep_quote = "Sleep disturbance predicted later depressive symptoms."
+    body_quote = "Body image was negatively associated with depressive symptoms."
+    group = [
+        {"ref": "R1", "paper": {"title": "Sleep and depression", "abstract": sleep_quote},
+         "note": {"summary": "睡眠紊乱预测后续抑郁症状。", "evidence_level": "摘要级"},
+         "contexts": []},
+        {"ref": "R2", "paper": {"title": "Body image and depression", "abstract": body_quote},
+         "note": {"summary": "身体意象与抑郁症状呈负向关联。", "evidence_level": "摘要级"},
+         "contexts": []},
+    ]
+    result = {"paragraphs": [{"sentences": [
+        {"text": "第一项研究发现睡眠紊乱预测后续抑郁症状，而第二项研究发现身体意象与抑郁症状呈负向关联。",
+         "refs": ["R1", "R2"]},
+    ]}]}
+
+    def fake_generate(system, prompt, cfg, **kwargs):
+        assert system == review._SYNTHESIS_AUDIT_SYSTEM
+        return kwargs["validate"](json.dumps({"sentences": [{
+            "id": "S1", "status": "supported",
+            "claims_by_ref": {
+                "R1": "身体意象与抑郁症状呈负向关联",
+                "R2": "睡眠紊乱预测后续抑郁症状",
+            },
+            "evidence_by_ref": {"R1": [sleep_quote], "R2": [body_quote]},
+        }]}, ensure_ascii=False))
+
+    monkeypatch.setattr(review, "generate", fake_generate)
+    stats = {"attempts": 0, "errors": {}}
+    checked = review._verify_synthesis_result(
+        result, group, {}, stats, time.monotonic() + 60)
+    assert checked is None
+    assert stats["validation_rejections"]["cross_reference_verification:claim_map_construct"] == 2
+
+
+def test_cross_reference_audit_prompt_requires_per_source_claims():
+    assert "claims_by_ref" in review._SYNTHESIS_AUDIT_SYSTEM
+    assert "对应论文" in review._SYNTHESIS_AUDIT_SYSTEM
+    assert "连续出现" in review._SYNTHESIS_AUDIT_SYSTEM
+
 
 def test_group_planner_allows_comparative_theme_for_shared_core_construct():
     assert "比较性主题组" in review.GROUP_SYSTEM
@@ -934,13 +936,8 @@ def test_cross_reference_audit_accepts_comparison_of_distinct_paths_on_shared_co
         for ref, quote in quotes.items()
     ]
     result = {"paragraphs": [{"sentences": [
-        {"text": "三项青少年纵向研究均以抑郁症状为核心构念，但揭示的关系不同：身体意象与抑郁症状存在个体内互惠关联，睡眠紊乱预测后续抑郁症状，而抑郁症状又预测后续情绪表达抑制和饮食行为。",
-         "refs": ["R1", "R2", "R3"],
-         "claims_by_ref": {
-             "R1": "身体意象与抑郁症状存在个体内互惠关联",
-             "R2": "睡眠紊乱预测后续抑郁症状",
-             "R3": "抑郁症状又预测后续情绪表达抑制和饮食行为"
-         }},
+        {"text": "三项青少年纵向研究均以抑郁症状为核心构念，但揭示的关系不同：身体意象与抑郁症状存在互惠关联，睡眠紊乱预测后续抑郁症状，而抑郁症状又预测后续情绪表达抑制和饮食行为。",
+         "refs": ["R1", "R2", "R3"]},
         {"text": "第一项研究发现身体意象与抑郁症状存在个体内互惠关联。",
          "refs": ["R1"]},
         {"text": "第二项研究发现睡眠紊乱预测后续抑郁症状。",
@@ -953,9 +950,13 @@ def test_cross_reference_audit_accepts_comparison_of_distinct_paths_on_shared_co
         assert system == review._SYNTHESIS_AUDIT_SYSTEM
         payload = json.loads(prompt)
         assert len(payload["sentences"]) == 1
-        assert set(payload["sentences"][0]["claims_by_ref"]) == set(quotes)
         return kwargs["validate"](json.dumps({"sentences": [{
             "id": "S1", "status": "supported",
+            "claims_by_ref": {
+                "R1": "身体意象与抑郁症状存在互惠关联",
+                "R2": "睡眠紊乱预测后续抑郁症状",
+                "R3": "抑郁症状又预测后续情绪表达抑制和饮食行为",
+            },
             "evidence_by_ref": {ref: [quote] for ref, quote in quotes.items()},
         }]}, ensure_ascii=False))
 
@@ -1022,10 +1023,8 @@ def test_review_validator_accepts_specific_comparison_of_distinct_paths():
 
 def test_editorial_prompts_require_source_specific_cross_paper_comparison():
     assert "各自的核心变量或变量关系" in review.SYSTEM
-    assert "claims_by_ref" in review.SYSTEM
-    assert "claims_by_ref" in review._SYNTHESIS_AUDIT_SYSTEM
-    assert "逐篇核对" in review._SYNTHESIS_AUDIT_SYSTEM
-    assert "每一条子句都由对应 ref 自己的来源直接支持" in review._SYNTHESIS_AUDIT_SYSTEM
+    assert "有信息价值的跨文献综合" in review._SYNTHESIS_AUDIT_SYSTEM
+    assert "每篇论文各自涉及的具体核心变量或变量关系" in review._SYNTHESIS_AUDIT_SYSTEM
 
 
 def test_review_json_parser_accepts_bom_fences_and_surrounding_prose():
@@ -1057,8 +1056,7 @@ def test_review_validators_accept_fenced_json_without_relaxing_schema():
     ]
     result = {"paragraphs": [{"sentences": [{
         "text": "两项研究均发现体力活动预测后续情绪性进食下降",
-        "refs": ["R1", "R2"],
-        "claims_by_ref": _claims("体力活动预测后续情绪性进食下降", ["R1", "R2"])
+        "refs": ["R1", "R2"]
     }]}]}
     fence = chr(96) * 3
     raw = fence + "json" + chr(10) + json.dumps(result, ensure_ascii=False) + chr(10) + fence
@@ -1067,71 +1065,6 @@ def test_review_validators_accept_fenced_json_without_relaxing_schema():
     groups = {"groups": [["R1", "R2"]]}
     grouped = fence + "json" + chr(10) + json.dumps(groups) + chr(10) + fence
     assert review.validate_groups(grouped, items) == groups
-
-
-def test_cross_paper_validation_requires_source_attributed_claims():
-    items = [
-        {"ref": "R1", "paper": {
-            "key": "sleep", "title": "Sleep disturbance and adolescent mental health",
-            "abstract": "Sleep disturbance predicted worse anxiety, depression, and eating disorder symptoms."
-        }, "note": {
-            "summary": "睡眠障碍预测焦虑、抑郁及进食障碍症状",
-            "evidence_level": "摘要级"
-        }, "contexts": []},
-        {"ref": "R2", "paper": {
-            "key": "eating", "title": "Depressive symptoms, expressive suppression and eating behaviors",
-            "abstract": "Depressive symptoms predicted later expressive suppression and emotional and external eating."
-        }, "note": {
-            "summary": "抑郁症状预测后续表达抑制和情绪性、外部性进食",
-            "evidence_level": "摘要级"
-        }, "contexts": []},
-    ]
-    text = (
-        "Richardson等发现睡眠障碍预测焦虑、抑郁及进食障碍症状，"
-        "而Zhou等发现抑郁症状预测后续表达抑制和情绪性、外部性进食。"
-    )
-    valid = {"paragraphs": [{"sentences": [{
-        "text": text,
-        "refs": ["R1", "R2"],
-        "claims_by_ref": {
-            "R1": "睡眠障碍预测焦虑、抑郁及进食障碍症状",
-            "R2": "抑郁症状预测后续表达抑制和情绪性、外部性进食",
-        },
-    }]}]}
-    assert review.validate(
-        json.dumps(valid, ensure_ascii=False), items, require_claim_map=True
-    ) == valid
-
-    missing = {"paragraphs": [{"sentences": [{
-        "text": text, "refs": ["R1", "R2"]
-    }]}]}
-    with pytest.raises(ValueError, match="逐篇主张映射缺失"):
-        review.validate(json.dumps(missing, ensure_ascii=False), items,
-                        require_claim_map=True)
-
-    misattributed = {"paragraphs": [{"sentences": [{
-        "text": text,
-        "refs": ["R1", "R2"],
-        "claims_by_ref": {
-            "R1": "抑郁症状预测后续表达抑制和情绪性、外部性进食",
-            "R2": "睡眠障碍预测焦虑、抑郁及进食障碍症状",
-        },
-    }]}]}
-    with pytest.raises(ValueError, match="对应来源不匹配|特异构念"):
-        review.validate(json.dumps(misattributed, ensure_ascii=False), items,
-                        require_claim_map=True)
-
-    detached = {"paragraphs": [{"sentences": [{
-        "text": text,
-        "refs": ["R1", "R2"],
-        "claims_by_ref": {
-            "R1": "睡眠障碍预测焦虑、抑郁及进食障碍症状",
-            "R2": "抑郁症状预测其他心理健康结果",
-        },
-    }]}]}
-    with pytest.raises(ValueError, match="未完整包含"):
-        review.validate(json.dumps(detached, ensure_ascii=False), items,
-                        require_claim_map=True)
 
 
 def test_validation_rejections_report_stage_and_safe_code(monkeypatch):

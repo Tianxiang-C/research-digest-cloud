@@ -5,7 +5,7 @@
 ## 1. 版本与架构
 
 - 当前生产基线：**v0.9.7.1**（2026-11-24，旧仓库 README/CHANGELOG）。
-- 新源码仓库：`research-digest-cloud`，main；已公开并启用生产调度。截至 2026-12-08 多次 schedule 运行成功，私人运行状态确认日报/周报 SMTP 接受；新版综述式正文策略尚未切换。PR #22 合并后基线：`84c7f8516dea66de90fa5e253c39882e1b8f6bc2`；OpenAlex 每日额度与全文成本保护 PR #23 已于 2026-12-09 通过 Squash Merge，合并提交 `a30538b8629c7b6cffc89de51b5ee97fed1d6237`，合并后 CI 通过，真实无邮件预览待验收。PR #21 合并提交 `589b04ab2d1308f2f223e3ffb781f3c7b38a0a20`，PR #22 合并提交 `5dcef41eedf12ff915009bbae0c35b5e5773dced`。迁移代码基线 `0ea8c07a23e79b98f2fe453e1270672998e31ca1`，迁移文档基线 `8cabc9f8124ad70eae3fdd379aef63ef5f206ab3`。
+- 新源码仓库：`research-digest-cloud`，main；已公开并启用生产调度。截至 2026-12-08 多次 schedule 运行成功，私人运行状态确认日报/周报 SMTP 接受；新版综述式正文策略尚未切换。PR #22 合并后基线：`84c7f8516dea66de90fa5e253c39882e1b8f6bc2`；OpenAlex 每日额度与全文成本保护 PR #23 已于 2026-12-09 通过 Squash Merge，合并提交 `a30538b8629c7b6cffc89de51b5ee97fed1d6237`；合并后 CI 与真实无邮件预览均通过，预览的跨文献综合仍未生成（见第 50 节）。PR #21 合并提交 `589b04ab2d1308f2f223e3ffb781f3c7b38a0a20`，PR #22 合并提交 `5dcef41eedf12ff915009bbae0c35b5e5773dced`。迁移代码基线 `0ea8c07a23e79b98f2fe453e1270672998e31ca1`，迁移文档基线 `8cabc9f8124ad70eae3fdd379aef63ef5f206ab3`。
 - 旧仓库：`research-digest`，main，始终 Private；私人数据存储及 Cloudflare 控制台写入目标，旧 Actions 已停用（用户 CLI 确认）。
 - 2026-12-03 已通过 GitHub 元数据核实新源码仓库 Public，旧数据仓库 Private。
 - Cloudflare 管理控制台继续使用既有 Worker 与旧私人仓库写入目标；已接入公开源码仓库的自动构建。最新部署版本 `18eb375a-2e12-446f-b83f-4277f5b7a6a4`，100% 流量；原 OAuth、ASSETS 与私人仓库绑定已回读核对。学术文摘 favicon 已改为靛蓝色论文＋放大镜，与湖工借阅图标区分。
@@ -350,4 +350,17 @@
 - 验证结果：
   - PR 最新 head `396f06d00e04978cf5d5b6889282b735278c8fa1` 的 CI [run 48091631781](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/48091631781) completed/success：Python 322 passed（5 warnings），Node 49 passed，公开源码安全检查通过。
   - 合并后 main CI [run 48212882429](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/48212882429) completed/success：Python 322 passed（5 warnings），Node 49 passed，公开源码安全检查通过。
-- 本轮未修改私人订阅、OpenAlex API Key、预付额度、生产调度时间、正式邮件内容、投递回执、Cloudflare 或旧私人仓库配置；未购买额度、未发送正式邮件。PR 不包含 Cloudflare 控制台/Worker 变更，因此本次无需单独部署 Worker。新代码已进入生产 main，下一步仍需执行一次受控的无邮件 `preview-editorial`，核对私人用量报告中的 OpenAlex Content API 文件数为 0，并检查免费元数据、Europe PMC/PMC/出版商 OA 回退及额度保留逻辑的真实运行结果。生产定时任务的下一次实际运行尚未验收。
+- 本轮未修改私人订阅、OpenAlex API Key、预付额度、生产调度时间、正式邮件内容、投递回执、Cloudflare 或旧私人仓库配置；未购买额度、未发送正式邮件。PR 不包含 Cloudflare 控制台/Worker 变更，因此本次无需单独部署 Worker。真实无邮件预览已完成，具体结果见第 50 节。生产定时任务的下一次实际运行尚未验收。
+
+
+## 50. PR #23 合并后真实无邮件预览验收（2026-12-09）
+
+- 合并后通过更新公开仓库 `.github/editorial-preview-request.txt` 的请求编号，按既有 push-only 安全机制触发 [preview-editorial run 48213291790](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/48213291790)。使用 main 上 PR #23 合并后的代码；日志确认 `RUN_MODE=preview-editorial`、`PRODUCTION_ENABLED=false)，SMTP 环境变量为空。公开源码 checkout、依赖安装、私人仓库独立 checkout、程序执行及仅向私人仓库持久化均成功；run completed/success。未发送正式邮件。
+- 私人仓库提交 [523148002a036b12adf49af30d374135d6b136cd](https://github.com/Tianxiang-C/research-digest/commit/523148002a036b12adf49af30d374135d6b136cd) 仅新增 4 个 AI 缓存、两份预览报告及 `reports/openalex-usage-latest.json`；未修改投递回执/扫描状态文件。公开仓库没有接收这些私人报告或缓存。
+- 用量报告（2026-12-09 10:28 UTC+8）：
+  - `openalex_content_files=0`，`estimated_openalex_content_cost_usd=0`；本次真实预览未下载任何收费 OpenAlex 全文文件。
+  - 共享会话请求数：OpenAlex 12、Europe PMC 7、Other 13。
+  - 账号级 /rate-limit 快照：运行前已用 $0.0051、剩余 $0.9949；运行后已用 $0.0058、剩余 $0.9942，账号差值 $0.0007。进程级可识别 OpenAlex 成本为 $0；账号差值可能包含其他进程或独立客户端用量，不能直接归因于本次预览。后续持续观察账号级额度与进程估算差异。
+  - 以上确认 AI 预览默认零 OpenAlex Content API 下载生效；OpenAlex 免费元数据及 Europe PMC/其他 OA 来源仍有请求。
+- 内容质量仍有独立阻塞：[私人预览报告](reports/preview-editorial-2026-12-09_1028.md)显示本期入选 15 篇，形成 7 篇单篇研究摘要，但“综合未生成”；诊断为 0/7 篇可综合论文、7 个独立研究组、5 次综合生成调用，失败类型包括 JSON 2 次、schema 1 次；整期润色未尝试，跨文献综合句为 0。另有 8 篇未获得通过核验的单篇解读。技术运行 success 不等于编辑目标达成。
+- 下一步优先排查综述综合阶段的 JSON/schema 失败：检查分组提示、输出 schema、拆分/重试后的结构兼容性和验证器约束；保持现有证据核验，不因修复而放宽引用或事实约束。修复后先做针对性测试，再进行受控无邮件预览。正式整期综述格式仍未达到启用条件；生产定时任务的下一次运行和正式邮件仍待独立验收。

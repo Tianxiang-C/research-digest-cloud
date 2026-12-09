@@ -106,11 +106,12 @@ def _parse_json_object(raw: str) -> dict:
     if not isinstance(raw, str):
         raise TypeError("模型响应不是文本")
     text = raw.lstrip("\ufeff").strip()
-    if text.startswith("\`\`\`"):
+    fence = chr(96) * 3
+    if text.startswith(fence):
         header, separator, body = text.partition("\n")
-        if separator and header.strip().casefold() in {"\`\`\`", "\`\`\`json"}:
+        if separator and header.strip().casefold() in {fence, fence + "json"}:
             text = body
-            if text.rstrip().endswith("\`\`\`"):
+            if text.rstrip().endswith(fence):
                 text = text.rstrip()[:-3].rstrip()
     start = text.find("{")
     if start < 0:

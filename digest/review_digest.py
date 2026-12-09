@@ -96,13 +96,58 @@ def _safe_note(item: dict) -> str:
                     ("summary", "method", "findings", "limitations")).strip()
 
 
-def _parse_json_object(raw: str) -> dict:
-    """Parse one model-produced JSON value without repairing its contents.
+def _json_container_stack(text: str) -> list[str] | None:
+    """Return unmatched opening containers, or None for strings/bracket mismatches."""
+    stack = []
+    in_string = False
+    escaped = False
+    for char in text:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+            continue
+        if char == '"':
+            in_string = True
+        elif char in "{[":
+            stack.append(char)
+        elif char in "}]":
+            if not stack or (stack[-1], char) not in {("{", "}"), ("[", "]")}:
+                return None
+            stack.pop()
+    if in_string or escaped:
+        return None
+    return stack
 
-    Providers occasionally wrap otherwise valid JSON in a Markdown fence or
-    a short preamble. Extracting the first complete JSON value is safe because
-    every caller still applies its strict, task-specific schema validator.
-    No missing fields, references, quotes, or findings are synthesized here.
+
+def _repair_trailing_json_containers(fragment: str) -> tuple[dict, int] | None:
+    """Close at most three missing trailing containers; never alter existing content."""
+    stack = _json_container_stack(fragment.rstrip())
+    if (not stack or stack[0] != "{" or len(stack) > 3):
+        return None
+    closers = "".join("}" if char == "{" else "]" for char in reversed(stack))
+    candidate = fragment.rstrip() + closers
+    try:
+        value = json.loads(candidate)
+    except (json.JSONDecodeError, TypeError):
+        return None
+    if not isinstance(value, dict):
+        return None
+    return value, len(stack)
+
+
+def _parse_json_object(raw: str, *, stats: dict | None = None) -> dict:
+    """Parse one JSON object; only close a provably unclosed trailing container.
+
+    Providers may wrap valid JSON in a Markdown fence or short preamble. If the
+    parser reaches end-of-input while expecting a delimiter, a bracket scan may
+    identify up to three unmatched trailing containers. In that one case only,
+    append the corresponding closing delimiters and re-parse. No text, field,
+    reference, quote, or finding is inserted or rewritten; schema validation
+    still runs normally. Other malformed JSON is rejected unchanged.
     """
     if not isinstance(raw, str):
         raise TypeError("模型响应不是文本")
@@ -117,7 +162,24 @@ def _parse_json_object(raw: str) -> dict:
     start = text.find("{")
     if start < 0:
         return json.loads(text)
-    value, _ = json.JSONDecoder().raw_decode(text[start:])
+    fragment = text[start:]
+    try:
+        value, _ = json.JSONDecoder().raw_decode(fragment)
+    except json.JSONDecodeError as exc:
+        if (exc.msg == "Expecting ',' delimiter"
+                and exc.pos >= max(0, len(fragment) - 1)):
+            repaired = _repair_trailing_json_containers(fragment)
+            if repaired is not None:
+                value, count = repaired
+                if stats is not None:
+                    repairs = stats.setdefault("json_repairs", {})
+                    key = f"appended_{count}_closing_delimiter" + (
+                        "" if count == 1 else "s")
+                    repairs[key] = repairs.get(key, 0) + 1
+                return value
+        raise
+    if not isinstance(value, dict):
+        raise ValueError("模型 JSON 顶层不是对象")
     return value
 
 
@@ -270,8 +332,9 @@ def _audit_methods(text: str, refs: list[dict]) -> None:
         raise ValueError("个体内外效应断言缺少对应文献依据")
 
 
-def validate(raw: str, items: list[dict], *, require_cross_reference: bool = False) -> dict:
-    data = _parse_json_object(raw)
+def validate(raw: str, items: list[dict], *, require_cross_reference: bool = False,
+             stats: dict | None = None) -> dict:
+    data = _parse_json_object(raw, stats=stats)
     if not isinstance(data, dict) or set(data) != {"paragraphs"}:
         raise ValueError("综述字段错误")
     groups = data["paragraphs"]
@@ -676,8 +739,8 @@ def _verify_synthesis_result(result: dict, group: list[dict], cfg: dict,
         return None
 
     def validate_audit(raw: str) -> dict:
-        data = _parse_json_object(raw)
-        if not isinstance(data, dict) or set(data) != {"sentences"}:
+        data = _parse_json_object(raw, stats=stats)
+        if not isinstance(data, dict) or set(data) != {"sentences"}
             raise ValueError("跨文献核验字段错误")
         rows = data["sentences"]
         expected = {sid for sid, _, _, _ in multi_rows}
@@ -979,7 +1042,8 @@ def synthesize_issue(items: list[dict], cfg: dict, *, use_ai: bool) -> tuple[lis
                   "如果无法找到可直接比较的共同发现，不要编造关联，验证失败后由程序拆成独立研究处理。\n"
                   + json.dumps(payload(group), ensure_ascii=False))
         result = request(SYSTEM, prompt,
-                         lambda raw: validate(raw, group, require_cross_reference=True), 3000,
+                         lambda raw: validate(raw, group, require_cross_reference=True,
+                                              stats=stats), 3000,
                          stage="synthesis")
         if result is not None and use_ai and enabled(cfg.get("settings") or {}):
             result = _verify_synthesis_result(result, group, cfg, stats, deadline)
@@ -1013,7 +1077,7 @@ def synthesize_issue(items: list[dict], cfg: dict, *, use_ai: bool) -> tuple[lis
                          "可使用二至六个自然段，不把无关领域强行关联，不把预测写成促进、导致或证明。\n"
                          + json.dumps({"draft": rows, "sources": payload(polished_items)}, ensure_ascii=False))
         def check_polish(raw):
-            result = validate(raw, polished_items)
+            result = validate(raw, polished_items, stats=stats)
             updated = [row for group in result["paragraphs"] for row in group["sentences"]]
             original_multi = sum(1 for row in rows if len(row["refs"]) > 1)
             updated_multi = sum(1 for row in updated if len(row["refs"]) > 1)
@@ -1210,6 +1274,11 @@ def render_review(sections: list[tuple], now: datetime, cfg: dict, *,
             details = "、".join(
                 f"{k}={v}" for k, v in sorted(json_details.items()))
             ending += f" JSON 解析诊断：{details}。"
+        json_repairs = diagnostic.get("json_repairs") or {}
+        if json_repairs:
+            details = "、".join(
+                f"{k}={v}" for k, v in sorted(json_repairs.items()))
+            ending += f" JSON 结构修复：{details}。"
         ending += (f" 综合诊断：{integrated_count}/{diagnostic.get('eligible',0)} 篇可综合论文，"
                    f"主题分组 {diagnostic.get('grouping')}，成功组 {diagnostic.get('successful_groups',0)}，"
                    f"独立研究组 {diagnostic.get('singleton_groups',0)}，失败组 {diagnostic.get('failed_groups',0)}，"

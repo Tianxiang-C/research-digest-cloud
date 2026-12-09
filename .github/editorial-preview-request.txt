@@ -1,1 +1,1 @@
-Editorial preview request 15 — verifier-generated source attribution check
+Editorial preview request 16 — JSON error shape diagnostic check

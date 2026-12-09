@@ -56,3 +56,12 @@ The live preview after the comparative-grouping change formed a two-paper group,
 Every multi-reference sentence must now identify the concrete constructs or variable paths contributed by each cited paper and explicitly compare their directions, significance, or differences. A true but generic statement about a shared model or broad pattern is not enough. The independent source audit must also reject such statements as uncertain rather than treating factual method agreement as a successful synthesis.
 
 A deterministic editorial guard uses the existing curated construct aliases: when papers contain distinct recognized constructs, the sentence must mention at least one paper-specific construct from each source; when the papers share the same recognized constructs, the sentence must still name at least two constructs. This guard is deliberately conservative and depends on alias coverage; papers outside the alias list continue to rely on the model's source-level audit. It must never relax the per-paper verbatim evidence requirement.
+
+
+## Ninth pass: resilient JSON envelopes and safe validation diagnostics
+
+Some model endpoints may wrap a valid JSON object in a Markdown code fence or brief explanatory text. Editorial validators now extract the first complete JSON value from those wrappers, then apply the same strict task-specific schema, citation coverage, evidence, method, and cross-reference checks. This is envelope normalization only: the application does not repair missing fields, invent references, rewrite findings, or relax scientific validation.
+
+The private editorial report also records bounded validation-rejection codes by stage (group planning, synthesis, source verification, cross-reference verification, and final polish). It does not persist raw model responses, provider error messages, prompts, source excerpts, or credentials. These diagnostics are intended to distinguish malformed JSON from specific schema/coverage/evidence rejections during the next controlled preview.
+
+A no-mail live preview is still required: passing unit tests does not establish that the real model can produce a source-supported cross-paper synthesis. If schema rejections persist, use the new finite stage/code breakdown to target the exact validator rather than weakening the evidence rules.

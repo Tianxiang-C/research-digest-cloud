@@ -65,3 +65,12 @@ Some model endpoints may wrap a valid JSON object in a Markdown code fence or br
 The private editorial report also records bounded validation-rejection codes by stage (group planning, synthesis, source verification, cross-reference verification, and final polish). It does not persist raw model responses, provider error messages, prompts, source excerpts, or credentials. These diagnostics are intended to distinguish malformed JSON from specific schema/coverage/evidence rejections during the next controlled preview.
 
 A no-mail live preview is still required: passing unit tests does not establish that the real model can produce a source-supported cross-paper synthesis. If schema rejections persist, use the new finite stage/code breakdown to target the exact validator rather than weakening the evidence rules.
+
+
+## Tenth pass: source-attributed claims for every cross-paper sentence
+
+A multi-reference sentence now carries an internal claims_by_ref map. Each reference maps to one specific result clause that must appear as a continuous substring in the sentence. The validator checks exact reference coverage, source-specific construct overlap, source-supported direction/evidence, and method-level claims against the corresponding paper rather than the whole group. The independent cross-reference verifier receives the same map and must quote evidence from each matching source for its own clause.
+
+The map is internal editorial metadata and is not rendered in the user-facing report or bibliography. It is retained in the private AI cache so later polishing can preserve the mapping. Single-paper sentences keep the simpler text/refs schema.
+
+This change is deliberately conservative: if a model cannot assign a claim to its own source, the group is split and the papers remain independent summaries. It must not infer a common pathway from papers that only share a broad topic or statistical method. A controlled no-mail preview is required to verify that the added structure improves source attribution without reducing all groups to single-paper fallbacks.

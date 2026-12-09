@@ -82,3 +82,8 @@ When a provider response is not valid JSON, the private editorial report now rec
 
 
 The JSON diagnostic key also includes only the character classes immediately at and before the parser error (for example, quote, comma, bracket, letter, or end-of-input). It does not store the characters themselves. This helps distinguish a missing delimiter from a malformed string or incomplete container without exposing source text.
+
+
+## Twelfth pass: narrowly constrained trailing-container recovery
+
+The JSON parser may now recover only one specific structural defect: when parsing reaches end-of-input while expecting a delimiter, a quote-aware bracket scan proves that the root JSON object has one to three unmatched trailing containers, and appending only their closing delimiters produces a valid JSON object. No text, field, citation, claim, or evidence is inserted or rewritten; ordinary schema and evidence validation still applies. Missing commas, malformed strings, mismatched brackets, and other syntax errors remain rejected. The private diagnostics count the number of appended closing delimiters without storing the response.

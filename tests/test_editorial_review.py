@@ -1071,6 +1071,40 @@ def test_review_validators_accept_fenced_json_without_relaxing_schema():
     assert review.validate_groups(grouped, items) == groups
 
 
+def test_parse_json_object_closes_only_unmatched_trailing_containers():
+    valid = {"paragraphs": [{"sentences": [{
+        "text": "研究发现身体意象与抑郁症状相关",
+        "refs": ["R1"]
+    }]}]}
+    raw = json.dumps(valid, ensure_ascii=False)
+
+    one_missing = {}
+    assert review._parse_json_object(raw[:-1], stats=one_missing) == valid
+    assert one_missing["json_repairs"] == {
+        "appended_1_closing_delimiter": 1
+    }
+
+    two_missing = {}
+    assert review._parse_json_object(raw[:-2], stats=two_missing) == valid
+    assert two_missing["json_repairs"] == {
+        "appended_2_closing_delimiters": 1
+    }
+
+
+def test_parse_json_object_does_not_repair_missing_commas_or_mismatched_brackets():
+    missing_comma = (
+        '{"paragraphs":[{"sentences":[{"text":"结果" "refs":["R1"]}]}]}'
+    )
+    with pytest.raises(json.JSONDecodeError):
+        review._parse_json_object(missing_comma)
+
+    mismatched = (
+        '{"paragraphs":[{"sentences":[{"text":"结果","refs":["R1"]}]]}'
+    )
+    with pytest.raises(json.JSONDecodeError):
+        review._parse_json_object(mismatched)
+
+
 def test_json_error_diagnostics_store_only_finite_shape_metadata():
     raw = '{"private":"do-not-store","paragraphs":['
     exc = json.JSONDecodeError("Expecting value", raw, len(raw))

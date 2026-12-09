@@ -355,7 +355,7 @@
 
 ## 50. PR #23 合并后真实无邮件预览验收（2026-12-09）
 
-- 合并后通过更新公开仓库 `.github/editorial-preview-request.txt` 的请求编号，按既有 push-only 安全机制触发 [preview-editorial run 48213291790](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/48213291790)。使用 main 上 PR #23 合并后的代码；日志确认 `RUN_MODE=preview-editorial`、`PRODUCTION_ENABLED=false)，SMTP 环境变量为空。公开源码 checkout、依赖安装、私人仓库独立 checkout、程序执行及仅向私人仓库持久化均成功；run completed/success。未发送正式邮件。
+- 合并后通过更新公开仓库 `.github/editorial-preview-request.txt` 的请求编号，按既有 push-only 安全机制触发 [preview-editorial run 48213291790](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/48213291790)。使用 main 上 PR #23 合并后的代码；日志确认 `RUN_MODE=preview-editorial`、`PRODUCTION_ENABLED=false`，SMTP 环境变量为空。公开源码 checkout、依赖安装、私人仓库独立 checkout、程序执行及仅向私人仓库持久化均成功；run completed/success。未发送正式邮件。
 - 私人仓库提交 [523148002a036b12adf49af30d374135d6b136cd](https://github.com/Tianxiang-C/research-digest/commit/523148002a036b12adf49af30d374135d6b136cd) 仅新增 4 个 AI 缓存、两份预览报告及 `reports/openalex-usage-latest.json`；未修改投递回执/扫描状态文件。公开仓库没有接收这些私人报告或缓存。
 - 用量报告（2026-12-09 10:28 UTC+8）：
   - `openalex_content_files=0`，`estimated_openalex_content_cost_usd=0`；本次真实预览未下载任何收费 OpenAlex 全文文件。

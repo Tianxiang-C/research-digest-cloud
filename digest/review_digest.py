@@ -95,6 +95,7 @@ def _safe_note(item: dict) -> str:
     return " ".join(str(note.get(k) or "") for k in
                     ("summary", "method", "findings", "limitations")).strip()
 
+
 def _parse_json_object(raw: str) -> dict:
     """Parse one model-produced JSON value without repairing its contents.
 
@@ -498,6 +499,7 @@ def _error_kind(exc: Exception) -> str:
         return "schema"
     return "provider_or_transport"
 
+
 def _validation_error_code(exc: Exception) -> str:
     """Map validator failures to finite, non-sensitive diagnostic codes."""
     if isinstance(exc, json.JSONDecodeError):
@@ -705,6 +707,7 @@ def synthesize_issue(items: list[dict], cfg: dict, *, use_ai: bool) -> tuple[lis
     stats = {"total": len(items), "eligible": 0, "integrated": 0,
              "groups": 0, "successful_groups": 0, "failed_groups": 0,
              "attempts": 0, "cache_hits": 0, "splits": 0, "errors": {},
+             "validation_rejections": {},
              "grouping": "not_used", "polish": "not_attempted",
              "retained_findings": 0, "withheld_findings": 0,
              "singleton_groups": 0, "singleton_summary_sentences": 0,

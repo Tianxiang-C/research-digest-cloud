@@ -920,6 +920,7 @@ def test_cross_reference_audit_accepts_comparison_of_distinct_paths_on_shared_co
         assert system == review._SYNTHESIS_AUDIT_SYSTEM
         payload = json.loads(prompt)
         assert len(payload["sentences"]) == 1
+        assert set(payload["sentences"][0]["claims_by_ref"]) == {"R1", "R2"}
         return kwargs["validate"](json.dumps({"sentences": [{
             "id": "S1", "status": "supported",
             "evidence_by_ref": {ref: [quote] for ref, quote in quotes.items()},
@@ -1033,6 +1034,71 @@ def test_review_validators_accept_fenced_json_without_relaxing_schema():
     groups = {"groups": [["R1", "R2"]]}
     grouped = fence + "json" + chr(10) + json.dumps(groups) + chr(10) + fence
     assert review.validate_groups(grouped, items) == groups
+
+
+def test_cross_paper_validation_requires_source_attributed_claims():
+    items = [
+        {"ref": "R1", "paper": {
+            "key": "sleep", "title": "Sleep disturbance and adolescent mental health",
+            "abstract": "Sleep disturbance predicted worse anxiety, depression, and eating disorder symptoms."
+        }, "note": {
+            "summary": "睡眠障碍预测焦虑、抑郁及进食障碍症状",
+            "evidence_level": "摘要级"
+        }, "contexts": []},
+        {"ref": "R2", "paper": {
+            "key": "eating", "title": "Depressive symptoms, expressive suppression and eating behaviors",
+            "abstract": "Depressive symptoms predicted later expressive suppression and emotional and external eating."
+        }, "note": {
+            "summary": "抑郁症状预测后续表达抑制和情绪性、外部性进食",
+            "evidence_level": "摘要级"
+        }, "contexts": []},
+    ]
+    text = (
+        "Richardson等发现睡眠障碍预测焦虑、抑郁及进食障碍症状，"
+        "而Zhou等发现抑郁症状预测后续表达抑制和情绪性、外部性进食。"
+    )
+    valid = {"paragraphs": [{"sentences": [{
+        "text": text,
+        "refs": ["R1", "R2"],
+        "claims_by_ref": {
+            "R1": "睡眠障碍预测焦虑、抑郁及进食障碍症状",
+            "R2": "抑郁症状预测后续表达抑制和情绪性、外部性进食",
+        },
+    }]}]}
+    assert review.validate(
+        json.dumps(valid, ensure_ascii=False), items, require_claim_map=True
+    ) == valid
+
+    missing = {"paragraphs": [{"sentences": [{
+        "text": text, "refs": ["R1", "R2"]
+    }]}]}
+    with pytest.raises(ValueError, match="逐篇主张映射缺失"):
+        review.validate(json.dumps(missing, ensure_ascii=False), items,
+                        require_claim_map=True)
+
+    misattributed = {"paragraphs": [{"sentences": [{
+        "text": text,
+        "refs": ["R1", "R2"],
+        "claims_by_ref": {
+            "R1": "抑郁症状预测后续表达抑制和情绪性、外部性进食",
+            "R2": "睡眠障碍预测焦虑、抑郁及进食障碍症状",
+        },
+    }]}]}
+    with pytest.raises(ValueError, match="对应来源不匹配|特异构念"):
+        review.validate(json.dumps(misattributed, ensure_ascii=False), items,
+                        require_claim_map=True)
+
+    detached = {"paragraphs": [{"sentences": [{
+        "text": text,
+        "refs": ["R1", "R2"],
+        "claims_by_ref": {
+            "R1": "睡眠障碍预测焦虑、抑郁及进食障碍症状",
+            "R2": "抑郁症状预测其他心理健康结果",
+        },
+    }]}]}
+    with pytest.raises(ValueError, match="未完整包含"):
+        review.validate(json.dumps(detached, ensure_ascii=False), items,
+                        require_claim_map=True)
 
 
 def test_validation_rejections_report_stage_and_safe_code(monkeypatch):

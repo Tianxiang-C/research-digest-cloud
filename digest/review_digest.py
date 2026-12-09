@@ -1041,6 +1041,11 @@ def render_review(sections: list[tuple], now: datetime, cfg: dict, *,
                        f"通过 {synthesis_audit.get('supported',0)} 句，未通过 {synthesis_audit.get('rejected',0)} 句，"
                        f"核验失败 {synthesis_audit.get('failed',0)} 句。")
         reasons = "、".join(f"{k}={v}" for k,v in sorted(diagnostic.get("errors",{}).items())) or "无"
+        validation_rejections = diagnostic.get("validation_rejections") or {}
+        if validation_rejections:
+            details = "、".join(
+                f"{k}={v}" for k, v in sorted(validation_rejections.items()))
+            ending += f" 校验拒绝细分：{details}。"
         ending += (f" 综合诊断：{integrated_count}/{diagnostic.get('eligible',0)} 篇可综合论文，"
                    f"主题分组 {diagnostic.get('grouping')}，成功组 {diagnostic.get('successful_groups',0)}，"
                    f"独立研究组 {diagnostic.get('singleton_groups',0)}，失败组 {diagnostic.get('failed_groups',0)}，"

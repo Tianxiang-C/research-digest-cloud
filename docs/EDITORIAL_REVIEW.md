@@ -74,3 +74,8 @@ The primary synthesis model keeps the compact text/refs JSON schema. Source attr
 The verifier's claims_by_ref map is accepted only when every key matches a cited ref, each claim is a continuous substring of the sentence, the claim's constructs overlap the corresponding source, and direction/evidence/method checks pass against that source. The quote for a ref must also be found verbatim in that ref's own source material. A supported sentence is retained with the internal map; otherwise it is downgraded to uncertain and the synthesis group is split or retained as separate summaries.
 
 The map is internal editorial metadata and is not rendered in the report or bibliography. Final issue-wide polishing is re-audited using the same per-source mapping step before it can replace verified group drafts. This keeps the main generation format simple while preserving strict source attribution.
+
+
+## Eleventh pass: safe JSON parse diagnostics
+
+When a provider response is not valid JSON, the private editorial report now records only a finite parse category, approximate error position, output-length bucket, and whether the response resembles an open/closed JSON object. It never records the response text, snippets, prompts, provider payloads, or credentials. These diagnostics distinguish common syntax errors from likely incomplete output so the next fix can target the actual failure rather than guessing or relaxing the validator.

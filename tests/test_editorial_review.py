@@ -973,3 +973,75 @@ def test_editorial_prompts_require_source_specific_cross_paper_comparison():
     assert "各自的核心变量或变量关系" in review.SYSTEM
     assert "有信息价值的跨文献综合" in review._SYNTHESIS_AUDIT_SYSTEM
     assert "每篇论文各自涉及的具体核心变量或变量关系" in review._SYNTHESIS_AUDIT_SYSTEM
+
+
+def test_review_json_parser_accepts_bom_fences_and_surrounding_prose():
+    fence = chr(96) * 3
+    payload = {"paragraphs": [{"sentences": []}]}
+    fenced = "\\ufeff" + fence + "json\\n" + json.dumps(payload) + "\\n" + fence
+    assert review._parse_json_object(fenced) == payload
+    prefaced = "模型返回如下 JSON：\\n" + json.dumps(payload) + "\\n以上为结构化结果。"
+    assert review._parse_json_object(prefaced) == payload
+
+
+def test_review_validators_accept_fenced_json_without_relaxing_schema():
+    items = [
+        {"ref": "R1", "paper": {
+            "key": "one",
+            "abstract": "Physical activity predicted lower emotional eating."
+        }, "note": {
+            "summary": "体力活动预测后续情绪性进食下降",
+            "evidence_level": "摘要级"
+        }, "contexts": []},
+        {"ref": "R2", "paper": {
+            "key": "two",
+            "abstract": "Physical activity predicted lower emotional eating."
+        }, "note": {
+            "summary": "体力活动预测后续情绪性进食下降",
+            "evidence_level": "摘要级"
+        }, "contexts": []},
+    ]
+    result = {"paragraphs": [{"sentences": [{
+        "text": "两项研究均发现体力活动预测后续情绪性进食下降",
+        "refs": ["R1", "R2"]
+    }]}]}
+    fence = chr(96) * 3
+    raw = fence + "json\\n" + json.dumps(result, ensure_ascii=False) + "\\n" + fence
+    assert review.validate(raw, items, require_cross_reference=True) == result
+
+    groups = {"groups": [["R1", "R2"]]}
+    grouped = fence + "json\\n" + json.dumps(groups) + "\\n" + fence
+    assert review.validate_groups(grouped, items) == groups
+
+
+def test_validation_rejections_report_stage_and_safe_code(monkeypatch):
+    items = [
+        {"ref": "R1", "paper": {
+            "key": "one", "title": "Body image", "abstract": "Body image is associated with eating behavior."
+        }, "note": {
+            "summary": "身体意象与进食行为相关",
+            "evidence_level": "摘要级"
+        }, "contexts": []},
+        {"ref": "R2", "paper": {
+            "key": "two", "title": "Body image", "abstract": "Body image is associated with eating behavior."
+        }, "note": {
+            "summary": "身体意象与进食行为相关",
+            "evidence_level": "摘要级"
+        }, "contexts": []},
+    ]
+
+    def invalid_schema(system, prompt, cfg, **kwargs):
+        kwargs["validate"]('{"paragraphs": []}')
+
+    monkeypatch.setattr(review, "generate", invalid_schema)
+    cfg = {}
+    rows, integrated = review.synthesize_issue(items, cfg, use_ai=True)
+
+    assert not integrated
+    assert rows
+    diagnostics = cfg["_review_diagnostics"]
+    assert diagnostics["errors"] == {"schema": 1}
+    assert diagnostics["validation_rejections"] == {
+        "synthesis:paragraph_count": 1
+    }
+    assert "paragraphs" not in json.dumps(diagnostics)

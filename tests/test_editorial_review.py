@@ -295,7 +295,8 @@ def test_theme_grouping_keeps_exact_reference_coverage():
 
 
 def test_theme_group_failure_preserves_successful_group(monkeypatch):
-    items=[{"ref":f"R{i}", "paper":{"key":str(i),"title":"Body image"},
+    items=[{"ref":f"R{i}", "paper":{"key":str(i),"title":"Body image",
+                       "abstract":"Body image was associated with eating behavior."},
             "note":{"summary":"研究关注身体意象","evidence_level":"摘要级"},
             "contexts":[]} for i in range(1,10)]
     cfg={}
@@ -303,13 +304,13 @@ def test_theme_group_failure_preserves_successful_group(monkeypatch):
         if system==review.GROUP_SYSTEM:
             return kwargs["validate"](json.dumps({"groups":[["R1","R2","R3","R4"],
                                                     ["R5","R6","R7","R8"],["R9"]]}))
+        if system == review._SYNTHESIS_AUDIT_SYSTEM:
+            return _supported_cross_audit(
+                prompt, kwargs["validate"], "Body image was associated with eating behavior.")
         material=json.loads(prompt.split("\n",1)[1])
         refs=[x["ref"] for x in material]
         if "R5" in refs:
             raise RuntimeError("synthetic transport error")
-        if system == review._SYNTHESIS_AUDIT_SYSTEM:
-            return _supported_cross_audit(
-                prompt, kwargs["validate"], "Body image was associated with eating behavior.")
         rows=[{"text":"研究发现身体意象与进食行为存在相关关系","refs":refs[i:i+4],
                 "claims_by_ref":_claims("研究发现身体意象与进食行为存在相关关系",refs[i:i+4])}
               for i in range(0,len(refs),4)]
@@ -473,7 +474,8 @@ def test_polish_failure_keeps_verified_groups(monkeypatch):
 
 
 def test_polish_accepts_shorter_complete_rewrite(monkeypatch):
-    items=[{"ref":f"R{i}","paper":{"key":str(i),"title":"Topic"},
+    items=[{"ref":f"R{i}","paper":{"key":str(i),"title":"Topic",
+                       "abstract":"Body image was associated with eating behavior."},
             "note":{"summary":"研究关注身体意象","evidence_level":"摘要级"},
             "contexts":[]} for i in range(1,10)]
     def fake(system,prompt,cfg,**kwargs):

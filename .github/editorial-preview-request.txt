@@ -1,1 +1,1 @@
-Editorial preview request 17 — JSON delimiter token diagnostic
+Editorial preview request 18 — constrained JSON container recovery

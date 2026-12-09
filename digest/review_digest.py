@@ -266,7 +266,7 @@ def _audit_methods(text: str, refs: list[dict]) -> None:
 
 
 def validate(raw: str, items: list[dict], *, require_cross_reference: bool = False) -> dict:
-    data = json.loads(raw.strip())
+    data = _parse_json_object(raw)
     if not isinstance(data, dict) or set(data) != {"paragraphs"}:
         raise ValueError("综述字段错误")
     groups = data["paragraphs"]
@@ -602,7 +602,7 @@ def _verify_synthesis_result(result: dict, group: list[dict], cfg: dict,
         return None
 
     def validate_audit(raw: str) -> dict:
-        data = json.loads(raw.strip())
+        data = _parse_json_object(raw)
         if not isinstance(data, dict) or set(data) != {"sentences"}:
             raise ValueError("跨文献核验字段错误")
         rows = data["sentences"]

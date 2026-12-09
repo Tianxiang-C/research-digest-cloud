@@ -740,7 +740,7 @@ def _verify_synthesis_result(result: dict, group: list[dict], cfg: dict,
 
     def validate_audit(raw: str) -> dict:
         data = _parse_json_object(raw, stats=stats)
-        if not isinstance(data, dict) or set(data) != {"sentences"}
+        if not isinstance(data, dict) or set(data) != {"sentences"}:
             raise ValueError("跨文献核验字段错误")
         rows = data["sentences"]
         expected = {sid for sid, _, _, _ in multi_rows}

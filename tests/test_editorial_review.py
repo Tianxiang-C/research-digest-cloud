@@ -1079,7 +1079,7 @@ def test_json_error_diagnostics_store_only_finite_shape_metadata():
 
     assert stats["validation_rejections"] == {"synthesis:invalid_json": 1}
     assert stats["json_error_details"] == {
-        "synthesis:expecting_value:end:lt256:object_open": 1
+        "synthesis:expecting_value:end:lt256:object_open:eof:open_bracket": 1
     }
     serialized = json.dumps(stats, ensure_ascii=False)
     assert raw not in serialized

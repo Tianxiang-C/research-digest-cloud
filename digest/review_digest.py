@@ -595,8 +595,34 @@ def _record_validation_rejection(stats: dict, stage: str, exc: Exception) -> Non
         shape = ("object_closed" if stripped.startswith("{") and exc.doc.rstrip().endswith("}")
                  else "object_open" if stripped.startswith("{")
                  else "other")
+        def char_class(char: str) -> str:
+            if not char:
+                return "eof"
+            if char.isspace():
+                return "space"
+            if char == '"':
+                return "quote"
+            if char in "{[":
+                return "open_bracket"
+            if char in "}]":
+                return "close_bracket"
+            if char == ",":
+                return "comma"
+            if char == ":":
+                return "colon"
+            if char.isdigit():
+                return "digit"
+            if char.isalpha():
+                return "letter"
+            return "punctuation"
+
+        found = exc.doc[exc.pos:exc.pos + 1]
+        previous = exc.doc[exc.pos - 1:exc.pos] if exc.pos > 0 else ""
         details = stats.setdefault("json_error_details", {})
-        detail_key = f"{stage}:{reason}:{position}:{length_bucket}:{shape}"
+        detail_key = (
+            f"{stage}:{reason}:{position}:{length_bucket}:{shape}:"
+            f"{char_class(found)}:{char_class(previous)}"
+        )
         details[detail_key] = details.get(detail_key, 0) + 1
 
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import re
 import time
 from collections import Counter
@@ -34,20 +35,40 @@ class OpenAlexKeyRejected(RuntimeError):
 
 
 class CountingSession(requests.Session):
-    """Count logical shared-session API requests, without collecting URLs or keys.
+    """Count shared-session requests and estimate OpenAlex request costs.
 
-    Requests internal HTTP retries are not counted separately. AI calls,
-    custom sessions and independent provider clients are not covered; these
-    numbers are NOT a billing statement.
+    OpenAlex metadata cost comes from each response's meta.cost_usd.
+    Successful Content API file responses use the published $0.01/file rate.
+    Requests adapter retries, independent clients and other applications may
+    not be included; account-level /rate-limit deltas remain authoritative.
+    No URLs, query strings, response bodies or credentials are retained.
     """
     def __init__(self):
         super().__init__()
         self.api_counts: Counter[str] = Counter()
+        self.api_costs_usd: Counter[str] = Counter()
+        self.openalex_content_files = 0
+
+    def _record_response(self, category: str, method: str, response) -> None:
+        if category == "OpenAlex" and response.status_code == 200:
+            try:
+                meta = response.json().get("meta") or {}
+                cost = meta.get("cost_usd")
+                if (isinstance(cost, (int, float)) and not isinstance(cost, bool)
+                        and math.isfinite(float(cost)) and float(cost) >= 0):
+                    self.api_costs_usd["OpenAlex metadata"] += float(cost)
+            except (ValueError, TypeError, AttributeError):
+                pass
+        elif (category == "OpenAlex content" and method.upper() == "GET"
+              and response.status_code in {200, 206}):
+            self.openalex_content_files += 1
+            self.api_costs_usd["OpenAlex content"] += 0.01
 
     def request(self, method, url, *args, **kwargs):
         host = (urlsplit(str(url)).hostname or "").lower()
         category = (
             "OpenAlex" if host == "api.openalex.org" else
+            "OpenAlex content" if host == "content.openalex.org" else
             "Crossref" if host == "api.crossref.org" else
             "Europe PMC" if host == "www.ebi.ac.uk" else
             "PubMed/NCBI" if host.endswith(".ncbi.nlm.nih.gov") else
@@ -55,6 +76,7 @@ class CountingSession(requests.Session):
         )
         self.api_counts[category] += 1
         response = super().request(method, url, *args, **kwargs)
+        self._record_response(category, method, response)
         if category != "OpenAlex":
             return response
         if response.status_code == 403:
@@ -90,6 +112,7 @@ class CountingSession(requests.Session):
                 time.sleep(max(0.1, delay))
                 self.api_counts[category] += 1
                 next_response = super().request(method, url, *args, **kwargs)
+                self._record_response(category, method, next_response)
                 if next_response.status_code != 429:
                     return next_response
                 try:
@@ -117,6 +140,9 @@ def session() -> requests.Session:
                      status_forcelist=[500, 502, 503, 504],
                      allowed_methods=["GET"], respect_retry_after_header=False)
     s.mount("https://api.openalex.org/", HTTPAdapter(max_retries=oa_retry))
+    # The Content API shares the daily budget; never sleep/retry a 429 until
+    # midnight UTC when its paid allowance has been exhausted.
+    s.mount("https://content.openalex.org/", HTTPAdapter(max_retries=oa_retry))
     mail = env("OPENALEX_EMAIL")
     s.headers["User-Agent"] = (
         f"PersonalResearchDigest/0.1 (mailto:{mail})"

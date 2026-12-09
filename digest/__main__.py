@@ -22,7 +22,7 @@ from .scholar import query_scholars
 from .multi import search_topic_sources, source_label
 from .topic_tags import annotate_scholar_topics, labels_for_paper
 from .pubmed import fetch_pubmed_metadata, apply_pubmed
-from .openalex_quota import check_openalex_quota
+from .openalex_quota import check_openalex_quota, persist_openalex_usage
 from .source import OpenAlexQuotaExhausted, OpenAlexRetryLater, OpenAlexKeyRejected
 from .state import (
     add_papers, load_state, pending, save_state, mark_delivered,
@@ -54,7 +54,9 @@ def scan(cfg: dict, state: dict, now: datetime, state_path: Path = STATE) -> int
 
 
 def _scan_complete(cfg: dict, state: dict, now: datetime, state_path: Path) -> int:
-    budget = check_openalex_quota()
+    runtime = cfg.setdefault("_oa_runtime", {})
+    budget = runtime.get("quota_before") or check_openalex_quota()
+    runtime["quota_current"] = budget
     state["openalex_quota"] = budget
     if budget["key_status"] == "missing":
         LOG.warning("OPENALEX_API_KEY 未配置，使用匿名 API 预算（约 $0.10/天）")
@@ -68,7 +70,10 @@ def _scan_complete(cfg: dict, state: dict, now: datetime, state_path: Path) -> i
             LOG.warning("OpenAlex 今日额度已用 %.1f%%，请关注剩余额度",
                         budget["usage_percent"])
     total = 0
-    http = session()
+    http = runtime.get("http")
+    if http is None:
+        http = session()
+        runtime["http"] = http
     for sub in cfg["subscriptions"]:
         if not sub.get("enabled", True):
             continue
@@ -117,6 +122,7 @@ def _scan_complete(cfg: dict, state: dict, now: datetime, state_path: Path) -> i
     state["last_scan_date"] = now.date().isoformat()
     state["last_scan_at"] = now.isoformat()
     state["openalex_quota"] = check_openalex_quota()
+    runtime["quota_current"] = state["openalex_quota"]
     state["openalex_scan_health"] = {
         "status": "complete", "at": now.isoformat(), "reason": None,
     }
@@ -396,6 +402,9 @@ def run(args: argparse.Namespace) -> None:
     state = load_state(state_path)
     now = local_now(cfg)
     subs = [s for s in cfg["subscriptions"] if s.get("enabled", True)]
+    if args.mode in {"auto", "scan", "scan-scheduled", "preview-daily",
+                     "preview-daily-ai", "preview-weekly", "preview-editorial"}:
+        cfg.setdefault("_oa_runtime", {})["quota_before"] = check_openalex_quota()
 
     if args.mode == "preview-citing":
         from .citing_preview import run_preview
@@ -433,6 +442,7 @@ def run(args: argparse.Namespace) -> None:
         else:
             LOG.info("距离上次检索未到设定间隔，跳过本次 API 请求")
         if args.mode in {"scan", "scan-scheduled"}:
+            persist_openalex_usage(cfg, REPORTS, now, args.mode)
             return
 
     strategy = cfg["settings"].get("delivery_strategy", "legacy")
@@ -443,6 +453,7 @@ def run(args: argparse.Namespace) -> None:
         if args.mode in {"auto"} | dual_modes:
             from .dual_delivery import run_dual
             run_dual(cfg, state, now, subs, state_path, REPORTS, args.mode)
+            persist_openalex_usage(cfg, REPORTS, now, args.mode)
             return
         if args.mode in {"send", "preview", "preview-small"}:
             raise ValueError(

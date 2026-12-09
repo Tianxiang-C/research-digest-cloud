@@ -147,7 +147,7 @@ def test_limited_xml_download_rejects_oversize_and_closes_response():
 def test_prepare_respects_limits_and_preserves_existing_metadata(monkeypatch):
     original = [sample(i) for i in range(1, 4)]
     calls = []
-    def fetch(p, cfg, *, kind, content_budget=None):
+    def fetch(p, cfg, *, kind, http=None, content_budget=None):
         calls.append((p["key"], kind))
         return {"text": "A report of methods and measured results", "complete": True,
                 "url": "https://europepmc.org/articles/PMC1234567"}

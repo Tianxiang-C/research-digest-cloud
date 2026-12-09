@@ -7,8 +7,10 @@ echo the credential. The free /rate-limit endpoint itself spends no credits.
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import math
+from pathlib import Path
 
 import requests
 
@@ -79,6 +81,77 @@ def check_openalex_quota(http=None, api_key: str | None = None) -> dict:
         # Exception messages sometimes include the request URL/query string.
         # Never log or print them: /rate-limit uses api_key=SECRET in the URL.
         return result
+
+
+def persist_openalex_usage(cfg: dict, report_dir: Path, now, mode: str) -> dict:
+    """Persist aggregate-only API diagnostics in the PRIVATE reports directory.
+
+    The account-level before/after values include every process using this key
+    during the run window; shared-session request costs are estimates for this
+    process only. No paper data, URLs, query strings or credentials are saved.
+    """
+    runtime = cfg.get("_oa_runtime") or {}
+    before = runtime.get("quota_before")
+    if not isinstance(before, dict):
+        before = check_openalex_quota()
+    after = check_openalex_quota()
+    http = runtime.get("http")
+    counts = dict(getattr(http, "api_counts", {}) or {})
+    costs = dict(getattr(http, "api_costs_usd", {}) or {})
+
+    def safe_quota(value: dict) -> dict:
+        return {
+            key: value.get(key) for key in (
+                "key_status", "daily_budget_usd", "daily_used_usd",
+                "daily_remaining_usd", "resets_at", "usage_percent",
+                "warning_level")
+        }
+
+    before_safe, after_safe = safe_quota(before), safe_quota(after)
+    delta = None
+    if (before_safe.get("resets_at") == after_safe.get("resets_at")
+            and isinstance(before_safe.get("daily_used_usd"), (int, float))
+            and isinstance(after_safe.get("daily_used_usd"), (int, float))):
+        change = float(after_safe["daily_used_usd"]) - float(before_safe["daily_used_usd"])
+        if change >= 0:
+            delta = round(change, 6)
+
+    openalex_cost = sum(
+        float(value) for key, value in costs.items()
+        if str(key).startswith("OpenAlex")
+        and isinstance(value, (int, float)) and not isinstance(value, bool)
+    )
+    content_files = max(0, int(getattr(http, "openalex_content_files", 0) or 0))
+    report = {
+        "at": now.isoformat() if hasattr(now, "isoformat") else str(now),
+        "mode": str(mode),
+        "request_counts": {str(k): int(v) for k, v in counts.items()},
+        "estimated_request_costs_usd": {
+            str(k): round(float(v), 6) for k, v in costs.items()
+            if isinstance(v, (int, float)) and not isinstance(v, bool)
+        },
+        "openalex_content_files": content_files,
+        "estimated_openalex_content_cost_usd": round(
+            float(costs.get("OpenAlex content", 0.0) or 0.0), 6),
+        "estimated_tracked_openalex_cost_usd": round(openalex_cost, 6),
+        "account_daily_usage": {
+            "before": before_safe,
+            "after": after_safe,
+            "delta_usd": delta,
+        },
+        "note": (
+            "Private aggregate diagnostics only. OpenAlex metadata costs use "
+            "response meta.cost_usd; successful Content API files are estimated "
+            "at $0.01 each. Account delta may include other processes using "
+            "the same key; independent clients may not appear in request_counts."
+        ),
+    }
+    directory = Path(report_dir)
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "openalex-usage-latest.json").write_text(
+        json.dumps(report, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8")
+    return report
 
 
 def summary_line(status: dict) -> str:

@@ -304,7 +304,7 @@ def test_metadata_fields_remain_bounded_and_can_update_existing_state():
 
 def test_runtime_content_budget_is_shared_between_subscription_sections(monkeypatch):
     seen = []
-    def stub(p, cfg, *, kind, content_budget=None):
+    def stub(p, cfg, *, kind, http=None, content_budget=None):
         seen.append(content_budget["remaining"])
         if content_budget["remaining"]:
             content_budget["remaining"] -= 1
@@ -312,6 +312,8 @@ def test_runtime_content_budget_is_shared_between_subscription_sections(monkeypa
         return None
     monkeypatch.setattr(fulltext, "read_open_fulltext", stub)
     cfg = settings(max_downloads=1)
+    cfg["_oa_runtime"] = {"quota_before": {
+        "key_status": "verified", "daily_remaining_usd": 1.0}}
     fulltext.prepare_ai_inputs([paper(key="doi:one")], cfg, kind="daily")
     fulltext.prepare_ai_inputs([paper(key="doi:two")], cfg, kind="daily")
     assert seen == [1, 0]
@@ -376,3 +378,44 @@ def test_no_openalex_key_does_not_charge_content_api(monkeypatch):
     assert result and result["provider"] == "Europe PMC JATS"
     assert not any("content.openalex.org" in url
                    for url, _ in client.calls)
+
+def test_openalex_content_budget_reserves_daily_credits():
+    opts = fulltext.options(settings(max_downloads=12))
+    runtime = {"quota_before": {
+        "key_status": "verified", "daily_remaining_usd": 0.24}}
+    budget = fulltext._initial_content_budget(opts, runtime)
+    assert budget == {"remaining": 4, "attempted": 0}
+    assert runtime["content_budget_skip_reason"] == "quota_budget_reduced"
+
+    exhausted = {"quota_before": {
+        "key_status": "verified", "daily_remaining_usd": 0.19}}
+    assert fulltext._initial_content_budget(opts, exhausted) == {
+        "remaining": 0, "attempted": 0}
+    assert exhausted["content_budget_skip_reason"] == "reserve_protected"
+
+    unavailable = {"quota_before": {
+        "key_status": "unavailable", "daily_remaining_usd": None}}
+    assert fulltext._initial_content_budget(opts, unavailable) == {
+        "remaining": 0, "attempted": 0}
+    assert unavailable["content_budget_skip_reason"] == "quota_unverified"
+
+
+def test_prepare_ai_inputs_uses_shared_counting_session(monkeypatch):
+    from digest import source
+
+    client = object()
+    captured = {}
+    monkeypatch.setattr(source, "session", lambda: client)
+
+    def stub(p, cfg, *, kind, http=None, content_budget=None):
+        captured["http"] = http
+        captured["remaining"] = content_budget["remaining"]
+        return None
+
+    monkeypatch.setattr(fulltext, "read_open_fulltext", stub)
+    cfg = settings(max_downloads=12)
+    cfg["_oa_runtime"] = {"quota_before": {
+        "key_status": "verified", "daily_remaining_usd": 0.24}}
+    fulltext.prepare_ai_inputs([paper(key="doi:shared-session")], cfg, kind="daily")
+    assert captured == {"http": client, "remaining": 4}
+    assert cfg["_oa_runtime"]["http"] is client

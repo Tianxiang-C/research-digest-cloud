@@ -5,7 +5,7 @@
 ## 1. 版本与架构
 
 - 当前生产基线：**v0.9.7.1**（2026-11-24，旧仓库 README/CHANGELOG）。
-- 新源码仓库：`research-digest-cloud`，main；已公开并启用生产调度。截至 2026-12-08 多次 schedule 运行成功，私人运行状态确认日报/周报 SMTP 接受；新版综述式正文策略尚未切换。当前 Editorial 代码基线：`5dcef41eedf12ff915009bbae0c35b5e5773dced`（PR #22）；第 11 次无邮件预览触发提交：`29a0f6edabf5d8636f6d9666b16e7189a8346db9`。PR #21 合并提交 `589b04ab2d1308f2f223e3ffb781f3c7b38a0a20`，PR #22 合并提交 `5dcef41eedf12ff915009bbae0c35b5e5773dced`。迁移代码基线 `0ea8c07a23e79b98f2fe453e1270672998e31ca1`，迁移文档基线 `8cabc9f8124ad70eae3fdd379aef63ef5f206ab3`。
+- 新源码仓库：`research-digest-cloud`，main；已公开并启用生产调度。截至 2026-12-08 多次 schedule 运行成功，私人运行状态确认日报/周报 SMTP 接受；新版综述式正文策略尚未切换。当前 main：`84c7f8516dea66de90fa5e253c39882e1b8f6bc2`（PR #22 合并后及预览状态文档更新）；OpenAlex 成本保护 PR #23：`fix/openalex-content-budget-and-telemetry`，最新功能与文档 head `d87d02f887d28740795ae9ea66a5dd10e6518565`，CI 已通过，待合并。PR #21 合并提交 `589b04ab2d1308f2f223e3ffb781f3c7b38a0a20`，PR #22 合并提交 `5dcef41eedf12ff915009bbae0c35b5e5773dced`。迁移代码基线 `0ea8c07a23e79b98f2fe453e1270672998e31ca1`，迁移文档基线 `8cabc9f8124ad70eae3fdd379aef63ef5f206ab3`。
 - 旧仓库：`research-digest`，main，始终 Private；私人数据存储及 Cloudflare 控制台写入目标，旧 Actions 已停用（用户 CLI 确认）。
 - 2026-12-03 已通过 GitHub 元数据核实新源码仓库 Public，旧数据仓库 Private。
 - Cloudflare 管理控制台继续使用既有 Worker 与旧私人仓库写入目标；已接入公开源码仓库的自动构建。最新部署版本 `18eb375a-2e12-446f-b83f-4277f5b7a6a4`，100% 流量；原 OAuth、ASSETS 与私人仓库绑定已回读核对。学术文摘 favicon 已改为靛蓝色论文＋放大镜，与湖工借阅图标区分。
@@ -334,3 +334,18 @@
 - 本轮没有形成可交付的跨文献综合，因此 PR #22 新增的“具体变量路径比较”要求尚未在真实跨文献句上完成验收；也没有有效候选句进入独立逐句原文核验。仅凭 CI 通过不能判定真实综述质量合格。当前日志仅保留有限错误类别，未持久化模型原始失败响应；尚不能确定 schema 错误是否由新增构念检查直接触发。
 - 运行日志确认 push 触发模式为 `preview-editorial`、`PRODUCTION_ENABLED=false`，SMTP 环境变量为空；报告及 AI 缓存仅写入原私人仓库。未发送邮件，未修改私人订阅、投递回执、扫描基线、生产调度或 Cloudflare。新版整期综述仍未启用。
 - 下一步：针对组内生成阶段排查 JSON/schema 失败原因，特别检查多论文组的输出结构、句长/字符限制、证据校验与构念别名守卫之间的交互；增加不包含原文或私人内容的有限诊断，避免将原始模型响应写入公开日志或持久缓存。修复后先运行针对性测试，再进行下一次真实无邮件预览。
+
+## 49. OpenAlex 每日额度与全文下载成本保护（开发中，2026-12-08）
+
+- 用户收到 OpenAlex 邮件，确认免费 API Key 当日 $1 额度已用完；额度在 UTC 午夜重置，超额收费请求返回 429。官方说明：单篇作品 ID 查询免费、列表/筛选约 $0.0001/页、关键词搜索约 $0.001/页；OpenAlex Content API 的 PDF/TEI XML 下载各 $0.01/文件（见 [API 定价说明](https://help.openalex.org/api/llm-quick-reference/)、[全文 API](https://help.openalex.org/access/fulltext/) 和 [额度/限流说明](https://help.openalex.org/api/authentication/)）。
+- 复核私有配置确认全文获取已启用，`openalex_max_content_files=12` 是**每次运行**的上限；同一篇论文可能先尝试 TEI XML，再尝试 PDF，且失败的成功响应仍可能产生文件下载费用。该预算在每次预览进程中重新初始化。
+- 2026-12-08 当天共触发 10 次公开受控 Editorial Preview（push 运行记录已核对）。每次预览会执行 AI 全文准备；旧实现每次最多尝试 12 个 OpenAlex 内容文件，理论上每次最高约 $0.12，十次累计上限约 $1.20。实际每次成功下载数未记录，因此不能声称已精确核算；但这与用户收到额度耗尽邮件的时间高度吻合。常规检索状态快照只统计共享 HTTP 会话请求，未覆盖当时全文模块创建的独立 `requests.Session`，故先前的请求统计低估了 OpenAlex 内容下载。
+- 新分支 `fix/openalex-content-budget-and-telemetry` 已实施以下改动，尚待 CI 验证：
+  1. `preview-daily-ai` 和 `preview-editorial` 默认将 OpenAlex Content API 下载上限设为 0；免费 OpenAlex 单篇元数据查询、Europe PMC/PMC 及合法出版商 OA 全文来源仍可用。私有配置可通过 `preview_openalex_max_content_files` 显式开放少量测试下载额度；预览覆盖只作用于内存副本，不改私有配置。
+  2. 正式全文下载保留每进程原有上限 12，但新增 $0.20 日额度保留。额度检查使用免费 `/rate-limit`；若额度查询不可用则对收费 Content API 采取 fail-closed，若剩余额度不足则按 $0.01/文件动态缩减本次允许尝试数。Europe PMC/出版商 OA 回退不受该 OpenAlex 下载上限影响。
+  3. 扫描与 AI 全文获取共用一个 `CountingSession`；分别记录 `api.openalex.org` 与 `content.openalex.org` 请求。元数据请求成本读取响应 `meta.cost_usd`，成功的 Content API 文件响应按 $0.01 估算；Content API 也不再继承可能对日额度 429 长时间等待的通用重试策略。
+  4. 每次扫描/AI 运行在私人 `reports/openalex-usage-latest.json` 写入只含聚合数字的报告：运行前后账号额度、额度变化、共享会话请求数、可识别的元数据成本及 Content API 成功文件数。报告不保存 API Key、URL、查询、论文元数据或全文。账号额度差值可能包含同一 Key 的其他进程用量，独立 HTTP 客户端仍可能不在进程请求计数中。
+- 新增回归测试覆盖：Content API 成功/失败成本计数、元数据 `meta.cost_usd`、$0.20 保留策略、额度查询失败时停止收费下载、共享会话、AI 预览默认零下载及私有用量报告脱敏。
+- PR #23 [Protect OpenAlex daily credits during AI previews](https://github.com/Tianxiang-C/research-digest-cloud/pull/23) 已创建；核心功能与文档 head `d87d02f887d28740795ae9ea66a5dd10e6518565`，CI [run 48087452993](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/48087452993) success：Python 321 passed（5 warnings）、Node 49 passed、公开源码安全检查通过。首次 CI 中 2 个旧测试桩未接收新增的共享 HTTP 参数，且旧测试未注入已验证额度；已修正测试夹具。
+- 后续合并前审查发现 `render_weekly` 原先对完整配置执行 `deepcopy`，会复制 `_oa_runtime`，导致每周 AI 全文请求不进入调用方的进程级计数与估算。现已改为保留同一运行时对象，并新增 `test_weekly_ai_reuses_openalex_runtime_for_budget_and_usage` 回归测试。最新功能与测试 head `ee0a16bc6854740d1d0b4deb29b171f0660b2d4e`；CI [run 48090885848](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/48090885848) success：Python 322 passed（5 warnings）、Node 49 passed、公开源码安全检查通过。
+- 本轮未修改私人订阅、OpenAlex API Key、预付额度、生产调度时间、正式邮件内容、投递回执、Cloudflare 或旧私人仓库配置；未购买额度。代码变更仅在 PR 分支，尚未合并或部署。下一步待用户同意后合并，再用一次无邮件预览核查私人用量报告中 OpenAlex Content API 文件数为 0，并确认生产全文下载仍受 $0.20 余额保留保护。

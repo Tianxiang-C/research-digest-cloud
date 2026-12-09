@@ -1071,6 +1071,21 @@ def test_review_validators_accept_fenced_json_without_relaxing_schema():
     assert review.validate_groups(grouped, items) == groups
 
 
+def test_json_error_diagnostics_store_only_finite_shape_metadata():
+    raw = '{"private":"do-not-store","paragraphs":['
+    exc = json.JSONDecodeError("Expecting value", raw, len(raw))
+    stats = {}
+    review._record_validation_rejection(stats, "synthesis", exc)
+
+    assert stats["validation_rejections"] == {"synthesis:invalid_json": 1}
+    assert stats["json_error_details"] == {
+        "synthesis:expecting_value:end:lt256:object_open": 1
+    }
+    serialized = json.dumps(stats, ensure_ascii=False)
+    assert raw not in serialized
+    assert "do-not-store" not in serialized
+
+
 def test_validation_rejections_report_stage_and_safe_code(monkeypatch):
     items = [
         {"ref": "R1", "paper": {

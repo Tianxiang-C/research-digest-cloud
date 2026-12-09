@@ -87,3 +87,8 @@ The JSON diagnostic key also includes only the character classes immediately at 
 ## Twelfth pass: narrowly constrained trailing-container recovery
 
 The JSON parser may now recover only one specific structural defect: when parsing reaches end-of-input while expecting a delimiter, a quote-aware bracket scan proves that the root JSON object has one to three unmatched trailing containers, and appending only their closing delimiters produces a valid JSON object. No text, field, citation, claim, or evidence is inserted or rewritten; ordinary schema and evidence validation still applies. Missing commas, malformed strings, mismatched brackets, and other syntax errors remain rejected. The private diagnostics count the number of appended closing delimiters without storing the response.
+
+
+## Thirteenth pass: multilingual construct aliases
+
+The grouping and cross-reference specificity checks now recognize common Chinese and English variants for body image/body dissatisfaction, eating and dietary behaviors, sleep disturbance, weight perception, depression, emotional suppression, and related constructs. This prevents a substantively correct comparison from being rejected merely because one paper's wording is translated differently (for example, “饮食行为” versus “eating behaviors”). Alias matching only identifies candidate construct overlap; it does not establish a finding or replace source-level claim and quotation checks.

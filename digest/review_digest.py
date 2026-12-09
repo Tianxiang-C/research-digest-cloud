@@ -142,7 +142,7 @@ def _quote_in_source(quote: str, source: str) -> bool:
 
 
 def _normalize_claim_text(value: str) -> str:
-    return re.sub(r"[\\s，。；：、,.!?！？（）()]+", "", str(value or "")).casefold()
+    return re.sub(r"[\s，。；：、,.!?！？（）()]+", "", str(value or "")).casefold()
 
 
 def _verify_source_notes(items: list[dict], cfg: dict, stats: dict) -> None:

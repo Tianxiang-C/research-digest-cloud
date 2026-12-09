@@ -1028,7 +1028,7 @@ def test_review_validator_accepts_specific_comparison_of_distinct_paths():
 def test_editorial_prompts_require_source_specific_cross_paper_comparison():
     assert "各自的核心变量或变量关系" in review.SYSTEM
     assert "claims_by_ref" in review._SYNTHESIS_AUDIT_SYSTEM
-    assert "逐篇核对" in review._SYNTHESIS_AUDIT_SYSTEM
+    assert "每篇论文对应的具体结果子句" in review._SYNTHESIS_AUDIT_SYSTEM
 
 
 def test_review_json_parser_accepts_bom_fences_and_surrounding_prose():

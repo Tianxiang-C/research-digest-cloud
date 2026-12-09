@@ -107,6 +107,10 @@ def test_daily_review_uses_real_citing_papers_and_one_global_summary(monkeypatch
             payload = json.loads(prompt)
             return kwargs["validate"](json.dumps({"sentences":[
                 {"id": row["id"], "status": "supported",
+                 "claims_by_ref": {
+                     paper["ref"]: "身体意象与进食行为存在相关关系"
+                     for paper in row["papers"]
+                 },
                  "evidence_by_ref": {
                      paper["ref"]: ["Sample abstract about body image and eating behaviors."]
                      for paper in row["papers"]
@@ -887,7 +891,7 @@ def test_cross_reference_audit_rejects_claims_mapped_to_the_wrong_source(monkeyp
     checked = review._verify_synthesis_result(
         result, group, {}, stats, time.monotonic() + 60)
     assert checked is None
-    assert stats["validation_rejections"]["cross_reference_verification:claim_map_construct"] == 2
+    assert stats["validation_rejections"]["cross_reference_verification:claim_map_construct"] == 1
 
 
 def test_cross_reference_audit_prompt_requires_per_source_claims():
@@ -1023,8 +1027,8 @@ def test_review_validator_accepts_specific_comparison_of_distinct_paths():
 
 def test_editorial_prompts_require_source_specific_cross_paper_comparison():
     assert "各自的核心变量或变量关系" in review.SYSTEM
-    assert "有信息价值的跨文献综合" in review._SYNTHESIS_AUDIT_SYSTEM
-    assert "每篇论文各自涉及的具体核心变量或变量关系" in review._SYNTHESIS_AUDIT_SYSTEM
+    assert "claims_by_ref" in review._SYNTHESIS_AUDIT_SYSTEM
+    assert "逐篇核对" in review._SYNTHESIS_AUDIT_SYSTEM
 
 
 def test_review_json_parser_accepts_bom_fences_and_surrounding_prose():

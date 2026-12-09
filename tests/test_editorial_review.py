@@ -13,6 +13,10 @@ def record(key, issn="", author="", date="2026-01-01"):
                       "publication_date": date}, "first_seen": date}
 
 
+def _claims(text, refs):
+    return {ref: text for ref in refs}
+
+
 def test_verified_quartile_priority_and_oldest_slot():
     settings = {"editorial_priority": {"enabled": True,
         "quartile_system": "JCR", "quartile_year": 2025,
@@ -292,7 +296,8 @@ def test_theme_group_failure_preserves_successful_group(monkeypatch):
         refs=[x["ref"] for x in material]
         if "R5" in refs:
             raise RuntimeError("synthetic transport error")
-        rows=[{"text":"研究发现身体意象与进食行为存在相关关系","refs":refs[i:i+4]}
+        rows=[{"text":"研究发现身体意象与进食行为存在相关关系","refs":refs[i:i+4],
+                "claims_by_ref":_claims("研究发现身体意象与进食行为存在相关关系",refs[i:i+4])}
               for i in range(0,len(refs),4)]
         return kwargs["validate"](json.dumps({"paragraphs":[{"sentences":rows}]}))
     monkeypatch.setattr(review,"generate",fake)
@@ -403,7 +408,8 @@ def test_review_validator_requires_cross_reference_for_multi_paper_group():
         review.validate(json.dumps(paper_by_paper,ensure_ascii=False),items,
                         require_cross_reference=True)
     synthesized={"paragraphs":[{"sentences":[
-        {"text":"两项研究均发现体力活动预测后续情绪性进食下降。","refs":["R1","R2"]}
+        {"text":"两项研究均发现体力活动预测后续情绪性进食下降。","refs":["R1","R2"],
+         "claims_by_ref":_claims("体力活动预测后续情绪性进食下降",["R1","R2"])}
     ]}]}
     assert review.validate(json.dumps(synthesized,ensure_ascii=False),items,
                            require_cross_reference=True)==synthesized
@@ -565,7 +571,8 @@ def test_final_polish_cannot_be_accepted_when_it_only_shortens_existing_synthesi
             by_paragraph = {}
             for row in draft:
                 by_paragraph.setdefault(row["paragraph"], []).append({
-                    "text": row["text"], "refs": row["refs"]
+                    "text": row["text"], "refs": row["refs"],
+                    **({"claims_by_ref": row["claims_by_ref"]} if "claims_by_ref" in row else {})
                 })
             shortened = {"paragraphs": [
                 {"sentences": [
@@ -790,8 +797,12 @@ def test_cross_reference_audit_rejects_claim_not_supported_by_every_cited_paper(
                   "evidence_level": "全文节选级"}, "contexts": []},
     ]
     result = {"paragraphs": [{"sentences": [
-        {"text": "两项采用 RI-CLPM 的研究均发现交叉滞后关系大多不显著。",
-         "refs": ["R1", "R2"]},
+        {"text": "Zahra等发现病原体负荷未显著预测厌恶变化，而Xie等发现出行行为对态度和邻里可达性的预测强于反向路径。",
+         "refs": ["R1", "R2"],
+         "claims_by_ref": {
+             "R1": "病原体负荷未显著预测厌恶变化",
+             "R2": "出行行为对态度和邻里可达性的预测强于反向路径"
+         }},
         {"text": "病原体负荷变化未显著预测厌恶情绪变化。",
          "refs": ["R1"]},
         {"text": "出行行为对态度和邻里可达性的预测强于反向路径。",
@@ -829,7 +840,8 @@ def test_cross_reference_audit_accepts_shared_result_with_evidence_from_each_sou
     ]
     result = {"paragraphs": [{"sentences": [
         {"text": "两项研究均发现身体意象与抑郁症状呈负向关联。",
-         "refs": ["R1", "R2"]},
+         "refs": ["R1", "R2"],
+         "claims_by_ref": _claims("身体意象与抑郁症状呈负向关联", ["R1", "R2"])},
         {"text": "第一项研究的样本为青少年。", "refs": ["R1"]},
         {"text": "第二项研究的样本为大学生。", "refs": ["R2"]},
     ]}]}
@@ -890,7 +902,12 @@ def test_cross_reference_audit_accepts_comparison_of_distinct_paths_on_shared_co
     ]
     result = {"paragraphs": [{"sentences": [
         {"text": "三项青少年纵向研究均以抑郁症状为核心构念，但揭示的关系不同：身体意象与抑郁症状存在个体内互惠关联，睡眠紊乱预测后续抑郁症状，而抑郁症状又预测后续情绪表达抑制和饮食行为。",
-         "refs": ["R1", "R2", "R3"]},
+         "refs": ["R1", "R2", "R3"],
+         "claims_by_ref": {
+             "R1": "身体意象与抑郁症状存在个体内互惠关联",
+             "R2": "睡眠紊乱预测后续抑郁症状",
+             "R3": "抑郁症状又预测后续情绪表达抑制和饮食行为"
+         }},
         {"text": "第一项研究发现身体意象与抑郁症状存在个体内互惠关联。",
          "refs": ["R1"]},
         {"text": "第二项研究发现睡眠紊乱预测后续抑郁症状。",
@@ -971,6 +988,8 @@ def test_review_validator_accepts_specific_comparison_of_distinct_paths():
 
 def test_editorial_prompts_require_source_specific_cross_paper_comparison():
     assert "各自的核心变量或变量关系" in review.SYSTEM
+    assert "claims_by_ref" in review.SYSTEM
+    assert "claims_by_ref" in review._SYNTHESIS_AUDIT_SYSTEM
     assert "有信息价值的跨文献综合" in review._SYNTHESIS_AUDIT_SYSTEM
     assert "每篇论文各自涉及的具体核心变量或变量关系" in review._SYNTHESIS_AUDIT_SYSTEM
 
@@ -1004,7 +1023,8 @@ def test_review_validators_accept_fenced_json_without_relaxing_schema():
     ]
     result = {"paragraphs": [{"sentences": [{
         "text": "两项研究均发现体力活动预测后续情绪性进食下降",
-        "refs": ["R1", "R2"]
+        "refs": ["R1", "R2"],
+        "claims_by_ref": _claims("体力活动预测后续情绪性进食下降", ["R1", "R2"])
     }]}]}
     fence = chr(96) * 3
     raw = fence + "json" + chr(10) + json.dumps(result, ensure_ascii=False) + chr(10) + fence

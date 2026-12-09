@@ -553,10 +553,51 @@ def _validation_error_code(exc: Exception) -> str:
 
 
 def _record_validation_rejection(stats: dict, stage: str, exc: Exception) -> None:
-    """Persist only a bounded stage/code pair, never model output or errors."""
+    """Persist bounded error metadata only; never retain model text or provider payloads."""
     bucket = stats.setdefault("validation_rejections", {})
     key = f"{stage}:{_validation_error_code(exc)}"
     bucket[key] = bucket.get(key, 0) + 1
+    if isinstance(exc, json.JSONDecodeError):
+        message = exc.msg.lower()
+        if "unterminated string" in message:
+            reason = "unterminated_string"
+        elif "expecting property name" in message:
+            reason = "property_name"
+        elif "expecting ',' delimiter" in message:
+            reason = "delimiter"
+        elif "expecting ':' delimiter" in message:
+            reason = "colon"
+        elif "invalid \\\\escape" in message:
+            reason = "invalid_escape"
+        elif "invalid control character" in message:
+            reason = "control_character"
+        elif "extra data" in message:
+            reason = "trailing_data"
+        elif "expecting value" in message:
+            reason = "expecting_value"
+        else:
+            reason = "other_json"
+        length = len(exc.doc)
+        length_bucket = (
+            "empty" if length == 0 else
+            "lt256" if length < 256 else
+            "256_1023" if length < 1024 else
+            "1024_2047" if length < 2048 else
+            "2048_3071" if length < 3072 else "3072_plus"
+        )
+        if length == 0 or exc.pos <= max(2, int(length * 0.05)):
+            position = "start"
+        elif exc.pos >= int(length * 0.95):
+            position = "end"
+        else:
+            position = "middle"
+        stripped = exc.doc.lstrip("\\ufeff").lstrip()
+        shape = ("object_closed" if stripped.startswith("{") and exc.doc.rstrip().endswith("}")
+                 else "object_open" if stripped.startswith("{")
+                 else "other")
+        details = stats.setdefault("json_error_details", {})
+        detail_key = f"{stage}:{reason}:{position}:{length_bucket}:{shape}"
+        details[detail_key] = details.get(detail_key, 0) + 1
 
 
 _SYNTHESIS_AUDIT_SYSTEM = """你是严格的跨文献综合事实核验员。逐句核对生成的跨论文判断与每一篇被引用论文自己的原始摘要及合法开放获取正文节选。
@@ -1138,6 +1179,11 @@ def render_review(sections: list[tuple], now: datetime, cfg: dict, *,
             details = "、".join(
                 f"{k}={v}" for k, v in sorted(validation_rejections.items()))
             ending += f" 校验拒绝细分：{details}。"
+        json_details = diagnostic.get("json_error_details") or {}
+        if json_details:
+            details = "、".join(
+                f"{k}={v}" for k, v in sorted(json_details.items()))
+            ending += f" JSON 解析诊断：{details}。"
         ending += (f" 综合诊断：{integrated_count}/{diagnostic.get('eligible',0)} 篇可综合论文，"
                    f"主题分组 {diagnostic.get('grouping')}，成功组 {diagnostic.get('successful_groups',0)}，"
                    f"独立研究组 {diagnostic.get('singleton_groups',0)}，失败组 {diagnostic.get('failed_groups',0)}，"

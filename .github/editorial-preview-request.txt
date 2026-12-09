@@ -1,1 +1,1 @@
-Editorial preview request 14 — source-attributed cross-paper synthesis verification
+Editorial preview request 15 — verifier-generated source attribution check

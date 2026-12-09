@@ -894,6 +894,34 @@ def test_cross_reference_audit_rejects_claims_mapped_to_the_wrong_source(monkeyp
     assert stats["validation_rejections"]["cross_reference_verification:claim_map_construct"] == 1
 
 
+def test_cross_reference_specificity_recognizes_chinese_construct_synonyms():
+    items = [
+        {"ref": "R1", "paper": {
+            "title": "Perceived weight status, body dissatisfaction and depressive symptoms",
+            "abstract": "Perceived weight status was associated with body dissatisfaction and depressive symptoms."
+        }, "note": {"summary": "感知体重与身体不满同身体意象相关。"}},
+        {"ref": "R2", "paper": {
+            "title": "Sleep disturbance and depressive symptoms",
+            "abstract": "Sleep disturbance predicted later depressive symptoms."
+        }, "note": {"summary": "睡眠紊乱预测后续抑郁症状。"}},
+        {"ref": "R3", "paper": {
+            "title": "Depressive symptoms, expressive suppression and eating behaviors",
+            "abstract": "Depressive symptoms predicted later expressive suppression and eating behaviors."
+        }, "note": {"summary": "抑郁症状预测后续情绪表达抑制和饮食行为。"}},
+    ]
+    text = (
+        "三项青少年纵向研究均关注抑郁症状，但揭示的路径不同："
+        "感知体重与身体不满同身体意象相关，睡眠紊乱预测后续抑郁症状，"
+        "而抑郁症状又预测情绪表达抑制和饮食行为。"
+    )
+    concepts = [review._semantic_group_tokens(item) for item in items]
+    assert "depression" in set.intersection(*concepts)
+    assert "body_image" in concepts[0]
+    assert "sleep" in concepts[1]
+    assert "eating_behavior" in concepts[2]
+    review._require_specific_cross_reference(text, items)
+
+
 def test_cross_reference_audit_prompt_requires_per_source_claims():
     assert "claims_by_ref" in review._SYNTHESIS_AUDIT_SYSTEM
     assert "对应论文" in review._SYNTHESIS_AUDIT_SYSTEM

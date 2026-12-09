@@ -665,8 +665,8 @@ def _verify_synthesis_result(result: dict, group: list[dict], cfg: dict,
                 "source_abstract": abstract,
                 "open_access_excerpt": fulltext,
             })
-        claims_by_ref = row.get("claims_by_ref") or {}
-        if set(claims_by_ref) != set(row["refs"]):
+        claims_by_ref = row.get("claims_by_ref")
+        if not isinstance(claims_by_ref, dict) or set(claims_by_ref) != set(row["refs"]):
             audit_stats["failed"] += 1
             audit_stats["rejected"] += 1
             return None

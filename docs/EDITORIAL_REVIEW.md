@@ -79,3 +79,6 @@ The map is internal editorial metadata and is not rendered in the report or bibl
 ## Eleventh pass: safe JSON parse diagnostics
 
 When a provider response is not valid JSON, the private editorial report now records only a finite parse category, approximate error position, output-length bucket, and whether the response resembles an open/closed JSON object. It never records the response text, snippets, prompts, provider payloads, or credentials. These diagnostics distinguish common syntax errors from likely incomplete output so the next fix can target the actual failure rather than guessing or relaxing the validator.
+
+
+The JSON diagnostic key also includes only the character classes immediately at and before the parser error (for example, quote, comma, bracket, letter, or end-of-input). It does not store the characters themselves. This helps distinguish a missing delimiter from a malformed string or incomplete container without exposing source text.

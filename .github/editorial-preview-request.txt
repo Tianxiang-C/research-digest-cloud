@@ -1,1 +1,1 @@
-Editorial preview request 13 — post-merge PR #24 editorial JSON validation check
+Editorial preview request 14 — source-attributed cross-paper synthesis verification

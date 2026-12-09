@@ -491,7 +491,7 @@ def test_polish_accepts_shorter_complete_rewrite(monkeypatch):
             return kwargs["validate"](json.dumps({"paragraphs":[{"sentences":[
                 {"text":text,"refs":refs[i:i+4],
                  "claims_by_ref":_claims("身体意象与进食行为存在相关关系",refs[i:i+4])}
-                for i in range(0,len(refs),4)]}]}))
+                for i in range(0,len(refs),3)]}]}))
         refs=[x["ref"] for x in json.loads(prompt.split("\n",1)[1])]
         text = "相关研究共同发现身体意象与进食行为存在关联"
         return kwargs["validate"](json.dumps({"paragraphs":[{"sentences":[
@@ -1025,7 +1025,7 @@ def test_editorial_prompts_require_source_specific_cross_paper_comparison():
     assert "claims_by_ref" in review.SYSTEM
     assert "claims_by_ref" in review._SYNTHESIS_AUDIT_SYSTEM
     assert "逐篇核对" in review._SYNTHESIS_AUDIT_SYSTEM
-    assert "每篇论文各自涉及的具体核心变量或变量关系" in review._SYNTHESIS_AUDIT_SYSTEM
+    assert "每一条子句都由对应 ref 自己的来源直接支持" in review._SYNTHESIS_AUDIT_SYSTEM
 
 
 def test_review_json_parser_accepts_bom_fences_and_surrounding_prose():

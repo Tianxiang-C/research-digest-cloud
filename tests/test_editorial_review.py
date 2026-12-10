@@ -1304,3 +1304,22 @@ def test_reference_fallback_withholds_incomplete_note_without_source_audit():
     assert "疑似不完整" in row["text"]
     assert "表现出" not in row["text"]
     assert row["refs"] == ["R1"]
+
+def test_synthesis_excludes_method_only_notes_without_source_audit(monkeypatch):
+    item = {
+        "ref": "R1",
+        "paper": {"key": "p1", "title": "A longitudinal study"},
+        "note": {"method": "采用三波纵向设计", "evidence_level": "摘要级"},
+        "contexts": [],
+    }
+
+    def unexpected_generate(*args, **kwargs):
+        raise AssertionError("method-only notes must not reach synthesis")
+
+    monkeypatch.setattr(review, "generate", unexpected_generate)
+    cfg = {"settings": {"dual_delivery": {"review_style": False}}}
+    rows, integrated = review.synthesize_issue([item], cfg, use_ai=True)
+
+    assert not integrated
+    assert rows[0]["text"].startswith("题名涉及")
+    assert "三波纵向设计" not in rows[0]["text"]

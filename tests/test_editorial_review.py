@@ -1260,3 +1260,33 @@ def test_paragraph_contract_matches_validator_for_two_and_three_paper_groups():
         review.validate(
             json.dumps(two_paragraphs, ensure_ascii=False), items,
             require_cross_reference=True)
+
+def test_synthesis_prompt_includes_the_validator_matched_paragraph_contract(monkeypatch):
+    items = [
+        {
+            "ref": f"R{i}",
+            "paper": {"key": f"p{i}", "abstract": "Body image is associated with eating behavior."},
+            "note": {"summary": "身体意象与进食行为存在相关关系", "evidence_level": "摘要级"},
+            "contexts": [],
+        }
+        for i in range(1, 3)
+    ]
+    monkeypatch.setattr(review, "_verify_source_notes", lambda *args, **kwargs: None)
+    prompts = []
+
+    def fail_after_capture(system, prompt, cfg, **kwargs):
+        assert system == review.SYSTEM
+        prompts.append(prompt)
+        raise RuntimeError("synthetic unavailable model")
+
+    monkeypatch.setattr(review, "generate", fail_after_capture)
+    cfg = {"settings": {
+        "dual_delivery": {"review_style": True},
+        "ai": {"cache_enabled": False},
+    }}
+    rows, integrated = review.synthesize_issue(items, cfg, use_ai=True)
+
+    assert prompts
+    assert "本批共 2 篇论文，必须恰好输出 1 个主题自然段。" in prompts[0]
+    assert not integrated
+    assert {ref for row in rows for ref in row["refs"]} == {"R1", "R2"}

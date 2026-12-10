@@ -421,7 +421,7 @@
 - 综合生成与最终润色现在从同一段落限制函数生成提示，并由同一函数驱动验证器；两篇论文固定一段，三篇及以上为一至 min(6, 论文数) 段。
 - 独立原文核验仍先检查原始初稿；核验后仅移除明显未完成的字段，不自动补写。若没有完整的 findings 或 summary，则将该解读排除；仅有 method/limitations 的记录也不作为研究发现进入综合。无原文核验路径也不会把明显不完整的单篇文字放入回退结果。
 - 增加段落契约、实际提示内容、原文核验后不完整文本拦截及回退路径的回归测试，并更新 docs/EDITORIAL_REVIEW.md。
-- PR 最新 head 的 CI：[run 48531906436](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/48531906436)，Python 337 passed、5 warnings，Node 49 passed，公开源码安全检查通过。
+- PR 最新 head 的 CI：[run 48532170219](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/48532170219)，Python 337 passed、5 warnings，Node 49 passed，公开源码安全检查通过。
 - PR 尚未合并；main 的功能代码与生产配置均未因 PR 改动。新版整期综述继续保持 staged/opt-in。
 
 ### 下一步

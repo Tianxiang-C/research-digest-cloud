@@ -1123,7 +1123,7 @@ def synthesize_issue(items: list[dict], cfg: dict, *, use_ai: bool) -> tuple[lis
                   "先提炼共同发现，再比较结果方向、差异、方法边界和不一致之处；不得一篇论文一句话地罗列。"
                   "若不同论文检验不同路径，应在句中分别写明各自的变量关系、方向和显著性，不要概括为未经各篇原文共同支持的路径。"
                   "单篇引文句只用于补充无法合并的独特结果或局限。"
-                  "如果无法找到可直接比较的共同发现，不要编造关联，验证失败后由程序拆成独立研究处理。\n"
+                  "如果无法找到可直接比较的共同发现，不要编造关联，验证失败后由程序拆成独立研究处理。"
                   + _paragraph_instruction(len(group)) + "\n"
                   + json.dumps(payload(group), ensure_ascii=False))
         result = request(SYSTEM, prompt,
@@ -1159,7 +1159,7 @@ def synthesize_issue(items: list[dict], cfg: dict, *, use_ai: bool) -> tuple[lis
                          "不要逐篇改写成一篇论文一句话；若研究之间没有真实共同点，保持独立主题段落。"
                          "不引入新发现或新引文，不删除任何已引用论文，不改变显著或不显著路径的方向。"
                          "保留已核验的来源专属子句及其变量方向，不得把不同论文的发现合并成未经原文支持的共同路径；润色后将重新逐篇核验。"
-                         "段落数量遵守本批输入末尾的段落数约束，不把无关领域强行关联，不把预测写成促进、导致或证明。\n"
+                         "段落数量遵守本批输入末尾的段落数约束，不把无关领域强行关联，不把预测写成促进、导致或证明。"
                          + _paragraph_instruction(len(polished_items)) + "\n"
                          + json.dumps({"draft": rows, "sources": payload(polished_items)}, ensure_ascii=False))
         def check_polish(raw):

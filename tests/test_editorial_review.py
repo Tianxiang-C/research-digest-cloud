@@ -1290,3 +1290,17 @@ def test_synthesis_prompt_includes_the_validator_matched_paragraph_contract(monk
     assert "本批共 2 篇论文，必须恰好输出 1 个主题自然段。" in prompts[0]
     assert not integrated
     assert {ref for row in rows for ref in row["refs"]} == {"R1", "R2"}
+
+def test_reference_fallback_withholds_incomplete_note_without_source_audit():
+    item = {
+        "ref": "R1",
+        "paper": {"title": "Body image and depressive symptoms"},
+        "note": {
+            "summary": "身体意象与抑郁症状在个体内表现出",
+            "evidence_level": "摘要级",
+        },
+    }
+    row = review._fallback([item])[0]
+    assert "疑似不完整" in row["text"]
+    assert "表现出" not in row["text"]
+    assert row["refs"] == ["R1"]

@@ -9,6 +9,7 @@
 - 当前功能开发 PR #31：[段落 Schema 与不完整解读修正](https://github.com/Tianxiang-C/research-digest-cloud/pull/31)，分支 `fix/editorial-schema-contract-and-note-completeness`，head `b6d5d9b4dad92b93db2de6a1630a1f356c915d0a`，尚未合并。最新 CI run [48532658977](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/48532658977) 通过：Python 337 passed（5 warnings）、Node 49 passed，公开源码安全检查通过。CI 通过只证明自动化检查通过，不代表真实模型综述质量已验收。
 - 私人数据仓库：`Tianxiang-C/research-digest`，始终保持 Private；真实订阅、报告、缓存、投递回执和私人配置仅存于该仓库。
 - Cloudflare 控制台继续使用既有 Worker、OAuth、ASSETS 及私人仓库写入目标；当前已部署版本为 `18eb375a-2e12-446f-b83f-4277f5b7a6a4`，100% 流量。未经单独验收不改动控制台或认证。
+- 最近一次核查的正式定时工作流 [run 48477756747](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/48477756747) 于 2026-12-10 13:12（UTC+8）completed/success，私人仓库 checkout 与状态持久化步骤成功；该次 SMTP 接受未取得独立证据，因此不据此声称邮件已送达。
 
 ## 2. 功能与安全边界
 

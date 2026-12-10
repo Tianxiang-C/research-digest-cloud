@@ -123,6 +123,7 @@ def test_schedule_refresh_preserves_original_four_check_times():
 
 
 def test_editorial_preview_marker_is_ignored_by_general_ci():
+    import yaml
     workflow = (ROOT / ".github/workflows/verify.yml").read_text("utf-8")
     parsed = yaml.safe_load(workflow)
     triggers = parsed[True]  # PyYAML YAML 1.1 treats unquoted 'on' as True.

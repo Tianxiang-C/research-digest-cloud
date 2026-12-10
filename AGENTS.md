@@ -28,6 +28,8 @@
 - `AGENTS.md`：长期开发行为规范。
 - `PROJECT_STATE.md`：唯一权威的可变开发状态与下一步（实际运行仍需核实）。
 - `docs/MIGRATION.md`：迁移步骤、验收和回滚。
+- `docs/DEVELOPMENT_HISTORY.md`：旧状态文档的完整历史归档，仅作追溯。
+- `docs/EDITORIAL_ACCEPTANCE.md`：编辑质量评测场景、硬性门槛和人工评分标准。
 - 原私人仓库 README/CHANGELOG：旧版本历史；私人运行数据不进入本仓库。
 
 

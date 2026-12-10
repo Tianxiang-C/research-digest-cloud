@@ -2,7 +2,7 @@
 
 个人学术文摘系统的安全源码仓库。支持 OpenAlex 检索、跨出版社 OA 正文、Gemini/DeepSeek 解读、日报/周报及 Cloudflare 管理界面源码。
 
-> **2026-12-10：公开仓库 main 已合并 PR #23 及 PR #26–#29；当前主线 CI 为 Python 331 passed、Node 49 passed，公开源码安全检查通过。最新真实无邮件综述预览（12-09 12:18）仍未形成跨文献综合；随后已加入中英文构念别名，但尚未进行别名更新后的真实预览。新版整期综述式推送继续保持 staged/opt-in，未切换生产配置。12-10 13:12 的正式定时工作流 completed/success，私人状态持久化成功；旧数据仓库始终保持 Private。OpenAlex 额度与全文成本保护继续生效。**
+> 当前代码状态、验证证据、已知问题和下一步以 [PROJECT_STATE.md](PROJECT_STATE.md) 为准；历史阶段记录见 [docs/DEVELOPMENT_HISTORY.md](docs/DEVELOPMENT_HISTORY.md)，编辑质量验收标准见 [docs/EDITORIAL_ACCEPTANCE.md](docs/EDITORIAL_ACCEPTANCE.md)。归档历史不代表当前实时状态。
 
 ## 两个仓库的职责
 
@@ -37,6 +37,8 @@ OpenAlex 免费 API Key 每日包含 $1 额度，按 UTC 午夜重置。单篇�
 
 ## 开发与验证
 
+代码 CI 与编辑质量验收是两条独立的检查线。请先运行确定性回归测试，再按 [编辑质量验收标准](docs/EDITORIAL_ACCEPTANCE.md) 评估真实预览；GitHub Actions completed/success 不等于学术综述质量合格。
+
 ```bash
 pip install -r requirements-dev.txt
 python scripts/check_public_source.py
@@ -57,4 +59,4 @@ npm test
 
 ### 受控的免手动编辑预览
 
-受信任的 `main` 分支上仅变更 `.github/editorial-preview-request.txt` 可启动无邮件 `preview-editorial`。该文件只保存无敏感信息的请求序号，不读取文件内容作命令，不接受任意运行模式。此入口禁用生产授权、不提供 SMTP 凭据，仅将报告及 AI 缓存写入私人仓库；普通代码提交、PR、其他分支不会通过此入口执行预览。原定时任务与手动触发入口保留。仅对用户明确要求的试读提交一次请求。
+受信任的 `main` 分支上仅变更 `.github/editorial-preview-request.txt` 可启动无邮件 `preview-editorial`；通用 `verify.yml` 忽略该标记文件，避免预览请求额外运行整套代码 CI。该文件只保存无敏感信息的请求序号，不读取文件内容作命令，不接受任意运行模式。此入口禁用生产授权、不提供 SMTP 凭据，仅将报告及 AI 缓存写入私人仓库；普通代码提交、PR、其他分支不会通过此入口执行预览。原定时任务与手动触发入口保留。仅对用户明确要求的试读提交一次请求。

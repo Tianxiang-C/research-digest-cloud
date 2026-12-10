@@ -1192,7 +1192,7 @@ def test_review_note_guard_detects_obvious_incomplete_endings_without_rewriting(
         "evidence_level": "摘要级",
     }}
     assert review._primary_note_text(item) == "身体意象与抑郁症状存在负向关联。"
-    assert "结果表现出" not in review._safe_note(item)
+    assert "结果表现出" in review._safe_note(item)  # Keep the original draft available to the source audit.
 
 
 def test_independent_source_audit_withholds_supported_but_incomplete_note(monkeypatch):

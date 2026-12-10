@@ -1013,8 +1013,8 @@ def synthesize_issue(items: list[dict], cfg: dict, *, use_ai: bool) -> tuple[lis
     elif use_ai:
         for item in items:
             _sanitize_incomplete_note_fields(item)
-    supported = [x for x in items if _safe_note(x)]
-    missing = [x for x in items if not _safe_note(x)]
+    supported = [x for x in items if _safe_note(x) and _primary_note_text(x)]
+    missing = [x for x in items if not (_safe_note(x) and _primary_note_text(x))]
     stats["eligible"] = len(supported)
     if not use_ai or not supported:
         stats["withheld_findings"] = (

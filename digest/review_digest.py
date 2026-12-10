@@ -117,6 +117,28 @@ def _primary_note_text(item: dict) -> str:
     return ""
 
 
+def _sanitize_incomplete_note_fields(item: dict) -> None:
+    """Remove only obvious unfinished note fields; never infer their missing text."""
+    note = dict(item.get("note") or {})
+    has_primary_text = any(str(note.get(key) or "").strip()
+                           for key in ("findings", "summary"))
+    for key in ("summary", "method", "findings", "limitations"):
+        value = str(note.get(key) or "").strip()
+        if value and _looks_truncated_note(value):
+            note[key] = ""
+    has_complete_primary = any(
+        str(note.get(key) or "").strip()
+        for key in ("findings", "summary")
+    )
+    if (has_primary_text and not has_complete_primary
+            and not note.get("quality_note")
+            and note.get("evidence_level") != "标题级"):
+        note["quality_note"] = (
+            "AI 解读疑似截断或句子不完整，未纳入结果综合。"
+        )
+    item["note"] = note
+
+
 def _safe_note(item: dict) -> str:
     note = item.get("note") or {}
     if note.get("quality_note") or note.get("evidence_level") == "标题级":
@@ -318,25 +340,18 @@ def _verify_source_notes(items: list[dict], cfg: dict, stats: dict) -> None:
 
     for item in candidates:
         status = statuses.get(item["ref"], "uncertain")
-        note = dict(item.get("note") or {})
-        for key in ("summary", "method", "findings", "limitations"):
-            value = str(note.get(key) or "").strip()
-            if value and _looks_truncated_note(value):
-                note[key] = ""
-        item["note"] = note
-        if status == "supported" and _primary_note_text(item):
-            audit_stats["supported"] += 1
-            continue
-        audit_stats["rejected"] += 1
         if status == "supported":
-            note["quality_note"] = (
-                "AI 解读疑似截断或句子不完整，未纳入结果综合。"
-            )
-        else:
-            note["summary"] = ""
-            note["method"] = ""
-            note["findings"] = ""
-            note["limitations"] = ""
+            _sanitize_incomplete_note_fields(item)
+            if _primary_note_text(item):
+                audit_stats["supported"] += 1
+                continue
+        audit_stats["rejected"] += 1
+        note = dict(item.get("note") or {})
+        note["summary"] = ""
+        note["method"] = ""
+        note["findings"] = ""
+        note["limitations"] = ""
+        if not note.get("quality_note"):
             note["quality_note"] = (
                 "独立原文复核发现解读与可得来源不一致、证据不足或复核未完成，已隐藏该解读。"
             )
@@ -442,12 +457,16 @@ def validate(raw: str, items: list[dict], *, require_cross_reference: bool = Fal
 def _fallback(items: list[dict]) -> list[dict]:
     rows = []
     for item in items:
-        note = _safe_note(item)
+        note = item.get("note") or {}
         p = item["paper"]
-        if note:
-            text = note
-        elif (item["note"] or {}).get("quality_note"):
+        primary = _primary_note_text(item)
+        if primary:
+            text = primary
+        elif note.get("quality_note"):
             text = "相关研究涉及“" + clean_text(p.get("title") or "未提供题名") + "”，AI 解读未通过自动核验，未纳入结果综合"
+        elif any(str(note.get(key) or "").strip()
+                 for key in ("findings", "summary")):
+            text = "相关研究涉及“" + clean_text(p.get("title") or "未提供题名") + "”，AI 解读疑似不完整，未纳入结果综合"
         else:
             text = "题名涉及“" + clean_text(p.get("title") or "未提供题名") + "”，未据此推断研究结果"
         rows.append({"text": text.rstrip("。；"), "refs": [item["ref"]]})
@@ -991,6 +1010,9 @@ def synthesize_issue(items: list[dict], cfg: dict, *, use_ai: bool) -> tuple[lis
         return [], False
     if use_ai and enabled(cfg.get("settings") or {}):
         _verify_source_notes(items, cfg, stats)
+    elif use_ai:
+        for item in items:
+            _sanitize_incomplete_note_fields(item)
     supported = [x for x in items if _safe_note(x)]
     missing = [x for x in items if not _safe_note(x)]
     stats["eligible"] = len(supported)

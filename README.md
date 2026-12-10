@@ -2,7 +2,7 @@
 
 个人学术文摘系统的安全源码仓库。支持 OpenAlex 检索、跨出版社 OA 正文、Gemini/DeepSeek 解读、日报/周报及 Cloudflare 管理界面源码。
 
-> **2026-12-10：公开仓库 main 已合并 PR #23 及 PR #26–#29；当前主线 CI 为 Python 331 passed、Node 49 passed，公开源码安全检查通过。最新真实无邮件综述预览（12-09 12:18）仍未形成跨文献综合；随后已加入中英文构念别名，但尚未进行别名更新后的真实预览。新版整期综述式推送继续保持 staged/opt-in，未切换生产配置。12-10 13:12 的正式定时工作流 completed/success，私人状态持久化成功；旧数据仓库始终保持 Private。OpenAlex 额度与全文成本保护继续生效。**
+> **2026-12-10：公开仓库 main 已合并 PR #23 及 PR #26–#29；main CI 为 Python 331 passed、Node 49 passed，公开源码安全检查通过。12-10 的第 19 次受控无邮件综述预览已完成，但仍未达到跨文献综合验收标准；论文级报告、缓存和运行细节仅保存在 Private 仓库。PR #31 正在修正综述提示词与段落 Schema 不一致，以及明显不完整的单篇解读未被拦截的问题；PR CI 为 Python 336 passed、5 warnings，Node 49 passed，公开源码安全检查通过，尚未合并。新版整期综述式推送继续保持 staged/opt-in，未切换生产配置。12-10 13:12 的正式定时工作流 completed/success，私人状态持久化成功；旧数据仓库始终保持 Private。OpenAlex 额度与全文成本保护继续生效。**
 
 ## 两个仓库的职责
 

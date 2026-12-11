@@ -1,15 +1,15 @@
 # PROJECT_STATE.md — Research Digest 当前状态
 
-最后核对：2026-12-10（UTC+8）。本文件是当前状态的唯一权威入口；历史过程见 [docs/DEVELOPMENT_HISTORY.md](docs/DEVELOPMENT_HISTORY.md)。本文件只记录可公开的技术信息，不包含真实订阅、私人报告、缓存、运行日志或凭据。
+最后核对：2026-12-11（UTC+8）。本文件是当前状态的唯一权威入口；历史过程见 [docs/DEVELOPMENT_HISTORY.md](docs/DEVELOPMENT_HISTORY.md)。本文件只记录可公开的技术信息，不包含真实订阅、私人报告、缓存、运行日志或凭据。
 
 ## 1. 当前代码与运行基线
 
 - 公开源码仓库：`Tianxiang-C/research-digest-cloud`，默认分支 `main`。
-- 当前 `main` HEAD：`38fa52963144e34d1f97b8beaf5f04d3baf03a4a`。该提交用于触发第 19 次受控无邮件预览；预览功能代码基于此前的主线实现。
-- 当前功能开发 PR #31：[段落 Schema 与不完整解读修正](https://github.com/Tianxiang-C/research-digest-cloud/pull/31)，分支 `fix/editorial-schema-contract-and-note-completeness`，head `b6d5d9b4dad92b93db2de6a1630a1f356c915d0a`，尚未合并。最新 CI run [48532658977](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/48532658977) 通过：Python 337 passed（5 warnings）、Node 49 passed，公开源码安全检查通过。CI 通过只证明自动化检查通过，不代表真实模型综述质量已验收。
+- 当前 `main` HEAD：`d6caa55af1381de25ef1721994205fa91f9b65cf`，为 PR #31 的 Squash Merge 提交。合并后主线 CI [run 48740295942](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/48740295942) completed/success。
+- PR #31：[段落 Schema 与不完整解读修正](https://github.com/Tianxiang-C/research-digest-cloud/pull/31) 已于 2026-12-11 Squash Merge，合并提交 `d6caa55af1381de25ef1721994205fa91f9b65cf`。PR CI [run 48532658977](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/48532658977) 与合并后 main CI [run 48740295942](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/48740295942) 均通过。代码修复尚未通过新的真实模型预览验收。
 - 私人数据仓库：`Tianxiang-C/research-digest`，始终保持 Private；真实订阅、报告、缓存、投递回执和私人配置仅存于该仓库。
 - Cloudflare 控制台继续使用既有 Worker、OAuth、ASSETS 及私人仓库写入目标；当前已部署版本为 `18eb375a-2e12-446f-b83f-4277f5b7a6a4`，100% 流量。未经单独验收不改动控制台或认证。
-- 最近一次核查的正式定时工作流 [run 48477756747](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/48477756747) 于 2026-12-10 13:12（UTC+8）completed/success，私人仓库 checkout 与状态持久化步骤成功；该次 SMTP 接受未取得独立证据，因此不据此声称邮件已送达。
+- 最近一次正式定时工作流 [run 48734856015](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/48734856015) 于 2026-12-11 15:15（UTC+8）completed/failure，失败发生在 digest 执行步骤；公开日志按设计隐藏私人程序输出，暂不能从公开证据确定具体异常原因。故障监测工作流 [run 48734956492](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/48734956492) completed/success。未修改生产调度、SMTP 或私人配置。
 
 ## 2. 功能与安全边界
 
@@ -21,7 +21,7 @@
 ## 3. 编辑质量：当前阻塞
 
 - 第 19 次受控无邮件预览 [run 48525858837](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/48525858837) 的 GitHub 工作流 completed/success，但私人报告没有形成可验收的跨文献综合，并暴露了单篇解读文本完整性问题。具体论文清单、报告、缓存和诊断留在 Private 仓库。
-- PR #31 针对两项代码问题进行修正：统一两篇论文子组的提示词/段落数量契约；在原文核验后拦截明显不完整的单篇解读。它尚未通过合并后的真实预览，不能视为编辑质量问题已解决。
+- PR #31 已合并，修正两篇论文子组的提示词/段落数量契约，并在原文核验后拦截明显不完整的单篇解读；尚未通过合并后的真实预览，不能视为编辑质量问题已解决。
 - 新版整期综述式推送仍为 staged/opt-in；正式日报/周报继续使用现有生产版式。
 - 目标报告采用四层组织：本期导读、可证据支持的主题综述、独立研究速览、引用追踪。只有存在真实可比较的发现时才形成跨文献综合；不强制无关论文合并，也不降低原文证据标准。
 
@@ -35,10 +35,10 @@
 
 ## 5. 下一步
 
-1. 审查 PR #31 的完整代码和回归测试；保持其未合并状态，直到代码审查完成。
-2. 在 PR #31 合并并确认用户授权后，触发一次受控无邮件 Editorial Preview，按验收标准检查单篇完整性、主题分组、跨文献句、来源 claim map、方向/显著性和参考文献。
-3. 建立可重复使用的合成评测样本，覆盖真正可比较的研究、仅共享方法的研究、异质/相反发现、单篇研究及不完整或证据不足的解读。
-4. 根据验收结果调整报告组织和内容生成；真实预览失败时按失败阶段批量修复，不对单一模型输出进行无限次局部补丁。
+1. PR #31 已完成代码审查并合并；合并后 main CI 通过。
+2. PR #32 的流程优化已更新到 PR #31 合并后的 main 基线；完成其 CI 与最终审查后再合并。
+3. PR #32 合并后触发第 20 次受控无邮件 Editorial Preview，检查单篇完整性、主题分组、跨文献句、来源 claim map、方向/显著性和参考文献。
+4. 根据预览结果按失败阶段批量修复；若质量未达标，不降低原文证据要求，也不对同一输出无限重试。
 5. 新版格式只有在编辑质量达标、用户明确确认后才进入正式生产配置；不得改变当前调度、邮件量或私人订阅以“清理积压”。
 
 ## 6. 文档职责

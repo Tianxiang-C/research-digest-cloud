@@ -1179,3 +1179,147 @@ def test_validation_rejections_report_stage_and_safe_code(monkeypatch):
         "synthesis:paragraph_count": 1
     }
     assert "paragraphs" not in json.dumps(diagnostics)
+
+def test_review_note_guard_detects_obvious_incomplete_endings_without_rewriting():
+    assert review._looks_truncated_note("身体意象与抑郁症状在个体内表现出")
+    assert review._looks_truncated_note("身体意象与抑郁症状在个体内表现出。")
+    assert not review._looks_truncated_note("身体意象与抑郁症状表现出显著的个体内关联。")
+    assert not review._looks_truncated_note("饮食行为反向预测抑郁症状的路径不显著。")
+
+    item = {"note": {
+        "findings": "基于纵向数据，结果表现出",
+        "summary": "身体意象与抑郁症状存在负向关联。",
+        "evidence_level": "摘要级",
+    }}
+    assert review._primary_note_text(item) == "身体意象与抑郁症状存在负向关联。"
+    assert "结果表现出" in review._safe_note(item)  # Keep the original draft available to the source audit.
+
+
+def test_independent_source_audit_withholds_supported_but_incomplete_note(monkeypatch):
+    quote = "Body image was associated with depressive symptoms in adolescents."
+    item = {
+        "ref": "R1",
+        "paper": {"title": "Body image and depression", "abstract": quote},
+        "note": {
+            "summary": "研究发现身体意象与抑郁症状表现出",
+            "evidence_level": "摘要级",
+        },
+        "contexts": [],
+    }
+
+    def fake_generate(system, prompt, cfg, **kwargs):
+        assert system == review._SOURCE_AUDIT_SYSTEM
+        payload = json.loads(prompt)
+        assert payload["papers"][0]["draft_note"].endswith("表现出")
+        return kwargs["validate"](json.dumps({"papers": [{
+            "ref": "R1", "status": "supported", "evidence": [quote]
+        }]}, ensure_ascii=False))
+
+    monkeypatch.setattr(review, "generate", fake_generate)
+    stats = {"attempts": 0}
+    review._verify_source_notes(
+        [item], {"settings": {"dual_delivery": {"review_style": True}}}, stats)
+
+    assert stats["source_verification"] == {
+        "eligible": 1, "supported": 0, "rejected": 1, "failed": 0
+    }
+    assert "不完整" in item["note"]["quality_note"]
+    assert not review._safe_note(item)
+
+
+def test_paragraph_contract_matches_validator_for_two_and_three_paper_groups():
+    assert review._paragraph_limits(2) == (1, 1)
+    assert review._paragraph_limits(3) == (1, 3)
+    assert "恰好输出 1 个主题自然段" in review._paragraph_instruction(2)
+    assert "输出 1 至 3 个主题自然段" in review._paragraph_instruction(3)
+    assert "段落数量必须遵守本批输入末尾明确给出的段落数约束" in review.SYSTEM
+    assert "二至六个主题自然段" not in review.SYSTEM
+
+    items = [
+        {
+            "ref": f"R{i}",
+            "paper": {"key": f"p{i}", "abstract": "Body image is associated with eating behavior."},
+            "note": {"summary": "身体意象与进食行为存在相关关系", "evidence_level": "摘要级"},
+            "contexts": [],
+        }
+        for i in range(1, 3)
+    ]
+    one_paragraph = {"paragraphs": [{"sentences": [{
+        "text": "两项研究均发现身体意象与进食行为存在相关关系",
+        "refs": ["R1", "R2"],
+    }]}]}
+    assert review.validate(
+        json.dumps(one_paragraph, ensure_ascii=False), items,
+        require_cross_reference=True) == one_paragraph
+
+    two_paragraphs = {"paragraphs": [
+        {"sentences": [{"text": "第一项研究发现身体意象与进食行为存在相关关系", "refs": ["R1"]}]},
+        {"sentences": [{"text": "第二项研究发现身体意象与进食行为存在相关关系", "refs": ["R2"]}]},
+    ]}
+    with pytest.raises(ValueError, match="段落数量"):
+        review.validate(
+            json.dumps(two_paragraphs, ensure_ascii=False), items,
+            require_cross_reference=True)
+
+def test_synthesis_prompt_includes_the_validator_matched_paragraph_contract(monkeypatch):
+    items = [
+        {
+            "ref": f"R{i}",
+            "paper": {"key": f"p{i}", "abstract": "Body image is associated with eating behavior."},
+            "note": {"summary": "身体意象与进食行为存在相关关系", "evidence_level": "摘要级"},
+            "contexts": [],
+        }
+        for i in range(1, 3)
+    ]
+    monkeypatch.setattr(review, "_verify_source_notes", lambda *args, **kwargs: None)
+    prompts = []
+
+    def fail_after_capture(system, prompt, cfg, **kwargs):
+        assert system == review.SYSTEM
+        prompts.append(prompt)
+        raise RuntimeError("synthetic unavailable model")
+
+    monkeypatch.setattr(review, "generate", fail_after_capture)
+    cfg = {"settings": {
+        "dual_delivery": {"review_style": True},
+        "ai": {"cache_enabled": False},
+    }}
+    rows, integrated = review.synthesize_issue(items, cfg, use_ai=True)
+
+    assert prompts
+    assert "本批共 2 篇论文，必须恰好输出 1 个主题自然段。" in prompts[0]
+    assert not integrated
+    assert {ref for row in rows for ref in row["refs"]} == {"R1", "R2"}
+
+def test_reference_fallback_withholds_incomplete_note_without_source_audit():
+    item = {
+        "ref": "R1",
+        "paper": {"title": "Body image and depressive symptoms"},
+        "note": {
+            "summary": "身体意象与抑郁症状在个体内表现出",
+            "evidence_level": "摘要级",
+        },
+    }
+    row = review._fallback([item])[0]
+    assert "疑似不完整" in row["text"]
+    assert "表现出" not in row["text"]
+    assert row["refs"] == ["R1"]
+
+def test_synthesis_excludes_method_only_notes_without_source_audit(monkeypatch):
+    item = {
+        "ref": "R1",
+        "paper": {"key": "p1", "title": "A longitudinal study"},
+        "note": {"method": "采用三波纵向设计", "evidence_level": "摘要级"},
+        "contexts": [],
+    }
+
+    def unexpected_generate(*args, **kwargs):
+        raise AssertionError("method-only notes must not reach synthesis")
+
+    monkeypatch.setattr(review, "generate", unexpected_generate)
+    cfg = {"settings": {"dual_delivery": {"review_style": False}}}
+    rows, integrated = review.synthesize_issue([item], cfg, use_ai=True)
+
+    assert not integrated
+    assert rows[0]["text"].startswith("题名涉及")
+    assert "三波纵向设计" not in rows[0]["text"]

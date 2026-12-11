@@ -1354,7 +1354,7 @@ def render_review(sections: list[tuple], now: datetime, cfg: dict, *,
                  f"另有 {len(independent_rows)} 篇以独立研究速览呈现。"
                  "各主题之间不推断未经证实的联系。")
     else:
-        intro = (f"本期未形成可安全核验的跨文献综合；"
+        intro = (f"综合未生成：本期未形成可安全核验的跨文献综合；"
                  f"{len(independent_rows)} 篇通过基础检查的研究以独立速览呈现。")
     if fallback_count:
         intro += f" 另保留 {fallback_count} 篇未能完成综合、但通过基础核验的单篇发现。"

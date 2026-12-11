@@ -119,3 +119,14 @@ def test_schedule_refresh_preserves_original_four_check_times():
     import yaml
     wf = yaml.safe_load((ROOT / ".github/workflows/digest.yml").read_text("utf-8"))
     assert wf[True]["schedule"] == [{"cron": f"37 {hour} * * *"} for hour in (1,2,6,14)]
+
+
+
+def test_editorial_preview_marker_is_ignored_by_general_ci():
+    import yaml
+    workflow = (ROOT / ".github/workflows/verify.yml").read_text("utf-8")
+    parsed = yaml.safe_load(workflow)
+    triggers = parsed[True]  # PyYAML YAML 1.1 treats unquoted 'on' as True.
+    marker = ".github/editorial-preview-request.txt"
+    assert marker in triggers["push"]["paths-ignore"]
+    assert marker in triggers["pull_request"]["paths-ignore"]

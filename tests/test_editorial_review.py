@@ -1323,3 +1323,135 @@ def test_synthesis_excludes_method_only_notes_without_source_audit(monkeypatch):
     assert not integrated
     assert rows[0]["text"].startswith("题名涉及")
     assert "三波纵向设计" not in rows[0]["text"]
+
+
+def test_fallback_separates_independent_notes_from_withheld_items():
+    items = [
+        {"ref": "R1", "paper": {"title": "Complete study"},
+         "note": {"summary": "身体意象与抑郁症状呈负向关联。", "evidence_level": "摘要级"}},
+        {"ref": "R2", "paper": {"title": "Unverified study"},
+         "note": {"summary": "研究发现身体意象", "quality_note": "未通过核验"}},
+        {"ref": "R3", "paper": {"title": "Title only"},
+         "note": {"evidence_level": "标题级"}},
+    ]
+    rows = review._fallback(items)
+    assert rows[0]["independent"] is True
+    assert rows[1]["withheld"] is True
+    assert rows[2]["withheld"] is True
+
+
+def test_cross_reference_failure_has_a_distinct_safe_error_category():
+    assert review._error_kind(ValueError("跨文献综合句未呈现研究发现")) == "cross_reference"
+    assert review._error_kind(ValueError("综述段落数量错误")) == "schema"
+
+
+def test_cross_reference_validation_gets_one_targeted_repair_before_splitting(monkeypatch):
+    items = [
+        {"ref": "R1", "paper": {
+            "key": "a", "title": "Body image and depressive symptoms",
+            "abstract": "Body image was negatively associated with depressive symptoms."
+        }, "note": {"summary": "身体意象与抑郁症状呈负向关联。", "evidence_level": "摘要级"},
+         "contexts": []},
+        {"ref": "R2", "paper": {
+            "key": "b", "title": "Sleep disturbance and depressive symptoms",
+            "abstract": "Sleep disturbance predicted later depressive symptoms."
+        }, "note": {"summary": "睡眠紊乱预测后续抑郁症状。", "evidence_level": "摘要级"},
+         "contexts": []},
+        {"ref": "R3", "paper": {
+            "key": "c", "title": "Depressive symptoms, expressive suppression and eating behavior",
+            "abstract": "Depressive symptoms predicted expressive suppression and eating behavior."
+        }, "note": {"summary": "抑郁症状预测后续情绪表达抑制和饮食行为。", "evidence_level": "摘要级"},
+         "contexts": []},
+    ]
+    calls = []
+
+    def fake_generate(system, prompt, _cfg, **kwargs):
+        if system == review.GROUP_SYSTEM:
+            return kwargs["validate"](json.dumps({"groups": [["R1", "R2", "R3"]]}))
+        assert system == review.SYSTEM
+        calls.append(prompt)
+        if len(calls) == 1:
+            rejected = {"paragraphs": [{"sentences": [{
+                "text": "三项研究均发现抑郁症状与心理健康存在关联。",
+                "refs": ["R1", "R2", "R3"],
+            }]}]}
+            return kwargs["validate"](json.dumps(rejected, ensure_ascii=False))
+        accepted = {"paragraphs": [{"sentences": [{
+            "text": "身体意象与抑郁症状呈负向关联；睡眠紊乱预测后续抑郁症状；抑郁症状预测后续情绪表达抑制。",
+            "refs": ["R1", "R2", "R3"],
+        }]}]}
+        return kwargs["validate"](json.dumps(accepted, ensure_ascii=False))
+
+    monkeypatch.setattr(review, "generate", fake_generate)
+    monkeypatch.setattr(review, "audit_claim", lambda *_args, **_kwargs: ([], None))
+    monkeypatch.setattr(review, "_audit_methods", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(review, "_verify_source_notes", lambda *_args, **_kwargs: None)
+    cfg = {"settings": {"ai": {"cache_enabled": False},
+                        "dual_delivery": {"review_style": False}}}
+
+    rows, integrated = review.synthesize_issue(items, cfg, use_ai=True)
+
+    assert integrated
+    assert len(calls) == 2
+    assert "candidate_constructs" in calls[0]
+    assert "上一轮输出未通过跨文献表述校验" in calls[1]
+    assert cfg["_review_diagnostics"]["repair_attempts"] == 1
+    assert cfg["_review_diagnostics"]["repair_successes"] == 1
+    assert cfg["_review_diagnostics"]["splits"] == 0
+    assert cfg["_review_diagnostics"]["validation_rejections"] == {
+        "synthesis:cross_reference_specificity": 1
+    }
+
+
+def test_render_review_separates_themes_independent_notes_and_withheld_items(monkeypatch):
+    items = []
+    for i in range(1, 6):
+        items.append({
+            "ref": f"R{i}",
+            "paper": {
+                "key": f"k{i}", "title": f"Topic {i}", "year": 2025,
+                "authors": [{"family": f"Author{i}"}],
+                "abstract": "A synthetic abstract.",
+                "apa7": f"APA reference {i}.",
+                "apa7_html": f"APA reference {i}.",
+            },
+            "note": {"evidence_level": "摘要级"},
+            "contexts": [],
+        })
+    rows = [
+        {"text": "身体意象与抑郁症状呈负向关联", "refs": ["R1", "R2"],
+         "paragraph": 0, "synthesized": True},
+        {"text": "睡眠紊乱预测后续抑郁症状", "refs": ["R3"],
+         "paragraph": 1, "singleton": True, "retained": True},
+        {"text": "情绪抑制预测后续饮食行为", "refs": ["R4"],
+         "paragraph": 2, "retained": True},
+        {"text": "该研究解读未通过核验", "refs": ["R5"],
+         "paragraph": 3, "withheld": True},
+    ]
+    monkeypatch.setattr(review, "prepare", lambda _sections: (items, []))
+    monkeypatch.setattr(review, "synthesize_issue", lambda *_args, **_kwargs: (rows, True))
+    cfg = {"_review_diagnostics": {
+        "integrated": 2, "eligible": 2, "singleton_groups": 1,
+        "retained_findings": 2, "withheld_findings": 1,
+    }}
+
+    html_output, markdown_output = review.render_review(
+        [({}, [], {"papers": []})], datetime(2026, 1, 1), cfg,
+        title_prefix="测试简报", use_ai=False,
+    )
+
+    assert "## 本期导读" in markdown_output
+    assert "## 主题综述" in markdown_output
+    assert "## 独立研究速览" in markdown_output
+    assert "## 暂不纳入结果的文献" in markdown_output
+    assert "## 引用追踪" in markdown_output
+    assert "## 参考文献（APA 7）" in markdown_output
+    theme = markdown_output.split("## 主题综述", 1)[1].split("## 独立研究速览", 1)[0]
+    independent = markdown_output.split("## 独立研究速览", 1)[1].split("## 暂不纳入结果的文献", 1)[0]
+    withheld = markdown_output.split("## 暂不纳入结果的文献", 1)[1].split("## 引用追踪", 1)[0]
+    assert "身体意象" in theme and "睡眠紊乱" not in theme
+    assert "睡眠紊乱" in independent and "情绪抑制" in independent
+    assert "身体意象" not in independent
+    assert "未通过核验" in withheld
+    assert "<h2>独立研究速览</h2>" in html_output
+

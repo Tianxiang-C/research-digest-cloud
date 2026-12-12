@@ -1,1 +1,1 @@
-Editorial preview request 20 — PR #31 synthesis paragraph contract and incomplete-note guard
+Editorial preview request 21 — PR #33 bounded repair and report sections

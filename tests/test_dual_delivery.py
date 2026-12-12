@@ -285,7 +285,8 @@ def test_ai_previews_use_separate_openalex_content_cap(
                 for s in _subs}
 
     def render(_selected, _subs, _now, _settings, _opts, *, cfg=None,
-               use_ai=False, history_preview=False):
+               use_ai=False, history_preview=False, include_evidence_diagnostics=False):
+        captured["evidence_diagnostics"] = include_evidence_diagnostics
         captured["cap"] = cfg["settings"]["fulltext"]["openalex_max_content_files"]
         captured["runtime"] = cfg.get("_oa_runtime")
         return "<html/>", "# preview"
@@ -299,6 +300,7 @@ def test_ai_previews_use_separate_openalex_content_cap(
     dual.run_dual(cfg, state, MONDAY, subs, tmp_path / "state.json",
                   tmp_path / "reports", mode=mode)
     assert captured["cap"] == min(12, preview_cap)
+    assert captured["evidence_diagnostics"] is (mode == "preview-editorial")
     assert captured["runtime"] is runtime
     assert cfg["settings"]["fulltext"]["openalex_max_content_files"] == 12
 

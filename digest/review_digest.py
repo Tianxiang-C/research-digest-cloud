@@ -10,7 +10,7 @@ from datetime import datetime
 
 from . import checkpoint
 from .citation import apa7, apa7_html, enrich_review_authors
-from .evidence_quality import audit_claim
+from .evidence_quality import EvidenceRejection, audit_claim, audit_claim_with_reason
 from .llm import generate
 from .metadata import clean_text
 from .publication import publication_kind
@@ -401,6 +401,12 @@ def _paragraph_instruction(item_count: int) -> str:
             "个主题自然段。")
 
 
+class _EvidenceCheckRejected(ValueError):
+    def __init__(self, message: str, reason: EvidenceRejection) -> None:
+        super().__init__(message)
+        self.reason = reason
+
+
 def validate(raw: str, items: list[dict], *, require_cross_reference: bool = False,
              stats: dict | None = None) -> dict:
     data = _parse_json_object(raw, stats=stats)
@@ -438,9 +444,9 @@ def validate(raw: str, items: list[dict], *, require_cross_reference: bool = Fal
                     _safe_note(x), str((x.get("paper") or {}).get("abstract") or ""),
                     str((x.get("paper") or {}).get("_ai_fulltext") or "")) if part)
                 for x in cited)
-            _, warning = audit_claim(t, {"_ai_fulltext": source}, strict_direction=True)
-            if warning:
-                raise ValueError("综述证据核验未通过")
+            _, reason = audit_claim_with_reason(t, {"_ai_fulltext": source}, strict_direction=True)
+            if reason is not None:
+                raise _EvidenceCheckRejected("综述证据核验未通过", reason)
             _audit_methods(t, cited)
             seen.update(refs)
     if seen != set(by_ref) or count > len(items) + 5:
@@ -706,6 +712,10 @@ def _record_validation_rejection(stats: dict, stage: str, exc: Exception) -> Non
     bucket = stats.setdefault("validation_rejections", {})
     key = f"{stage}:{_validation_error_code(exc)}"
     bucket[key] = bucket.get(key, 0) + 1
+    if isinstance(exc, _EvidenceCheckRejected):
+        reasons = stats.setdefault("evidence_rejections", {})
+        key = f"{stage}:{exc.reason.value}"
+        reasons[key] = reasons.get(key, 0) + 1
     if isinstance(exc, json.JSONDecodeError):
         message = exc.msg.lower()
         if "unterminated string" in message:
@@ -902,13 +912,13 @@ def _verify_synthesis_result(result: dict, group: list[dict], cfg: dict,
                                 stats, "cross_reference_verification",
                                 ValueError("跨文献逐篇主张未体现该篇论文的特异构念"))
                             break
-                        _, warning = audit_claim(
+                        _, reason = audit_claim_with_reason(
                             claim, {"_ai_fulltext": source}, strict_direction=True)
-                        if warning:
+                        if reason is not None:
                             status = "uncertain"
                             _record_validation_rejection(
                                 stats, "cross_reference_verification",
-                                ValueError("跨文献逐篇主张证据核验未通过"))
+                                _EvidenceCheckRejected("跨文献逐篇主张证据核验未通过", reason))
                             break
                         try:
                             _audit_methods(claim, [item])
@@ -1306,7 +1316,8 @@ def citation_label(p: dict) -> str:
 
 
 def render_review(sections: list[tuple], now: datetime, cfg: dict, *,
-                  title_prefix: str, use_ai: bool, history_preview: bool = False) -> tuple[str, str]:
+                  title_prefix: str, use_ai: bool, history_preview: bool = False,
+                  include_evidence_diagnostics: bool = False) -> tuple[str, str]:
     items, events = prepare(sections)
     # Bounded exact-DOI metadata enrichment, without modifying receipt state.
     if use_ai:
@@ -1436,6 +1447,11 @@ def render_review(sections: list[tuple], now: datetime, cfg: dict, *,
             details = "、".join(
                 f"{k}={v}" for k, v in sorted(validation_rejections.items()))
             ending += f" 校验拒绝细分：{details}。"
+        evidence_rejections = diagnostic.get("evidence_rejections") or {}
+        if include_evidence_diagnostics and evidence_rejections:
+            details = "、".join(
+                f"{k}={v}" for k, v in sorted(evidence_rejections.items()))
+            ending += f" 证据拒绝原因：{details}。"
         json_details = diagnostic.get("json_error_details") or {}
         if json_details:
             details = "、".join(

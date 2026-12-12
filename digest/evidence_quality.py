@@ -7,6 +7,7 @@ persisted, logged, or returned in validation notes.
 from __future__ import annotations
 
 from decimal import Decimal, InvalidOperation
+from enum import Enum
 import re
 
 # Arabic quantities including 3,278 / 3278, .001 / 0.001, percentages,
@@ -61,6 +62,17 @@ HIDDEN_NOTE = (
     "确认的数字、研究设计或因果措辞，已隐藏原断言；请通过 DOI 核对原文。"
 )
 HIDDEN_TEXT = "该段 AI 解读未通过自动证据核验，原生成结论已隐藏；请查阅原文。"
+
+
+class EvidenceRejection(Enum):
+    ALREADY_HIDDEN = "already_hidden"
+    MISSING_SOURCE = "missing_source"
+    UNSUPPORTED_NUMBER = "unsupported_number"
+    UNSUPPORTED_STATISTIC = "unsupported_statistic"
+    UNSUPPORTED_DESIGN = "unsupported_design"
+    UNSUPPORTED_RECIPROCITY = "unsupported_reciprocity"
+    CAUSAL_WORDING = "causal_wording"
+    UNSUPPORTED_SIGNIFICANCE = "unsupported_significance"
 
 
 def _value(raw: str) -> tuple[Decimal, bool] | None:
@@ -152,8 +164,10 @@ def _clean_chinese(value: str) -> str:
     return text
 
 
-def audit_claim(text: str, paper: dict, *, strict_direction: bool = False) -> tuple[str, str]:
-    """Return (safe text, warning), keeping original if no definite risk.
+def audit_claim_with_reason(
+        text: str, paper: dict, *, strict_direction: bool = False,
+) -> tuple[str, EvidenceRejection | None]:
+    """Return safe text and the first deterministic rejection reason, if any.
 
     Numeric presence does not establish a correct interpretation, unit,
     direction, statistical significance, or causal mechanism. The check is
@@ -161,19 +175,19 @@ def audit_claim(text: str, paper: dict, *, strict_direction: bool = False) -> tu
     """
     note = _clean_chinese(text)
     if note == HIDDEN_TEXT:
-        return HIDDEN_TEXT, HIDDEN_NOTE
+        return HIDDEN_TEXT, EvidenceRejection.ALREADY_HIDDEN
     source = _source(paper)
     has_evidence = bool(source.strip())
     if not has_evidence:
         if _numeric_values(note) or _NO_SOURCE_FINDINGS.search(note):
-            return HIDDEN_TEXT, HIDDEN_NOTE
-        return note, ""
+            return HIDDEN_TEXT, EvidenceRejection.MISSING_SOURCE
+        return note, None
 
     # In editorial mode, do not turn an asymmetric result into a bidirectional
     # finding when the source explicitly reports a non-significant reverse path.
     if (strict_direction and _BIDIRECTIONAL.search(note)
             and _REVERSE_NOT_SIGNIFICANT.search(source)):
-        return HIDDEN_TEXT, HIDDEN_NOTE
+        return HIDDEN_TEXT, EvidenceRejection.UNSUPPORTED_RECIPROCITY
 
     # Treat metadata publication year as supported only as bibliographic year.
     available = set(_numeric_values(source + "\n" + str(paper.get("title") or "")))
@@ -186,28 +200,34 @@ def audit_claim(text: str, paper: dict, *, strict_direction: bool = False) -> tu
         # Percentage claims must cite source percentages, not a bare number.
         if not any(found == number and (not percent or is_pct)
                    for found, is_pct in available):
-            return HIDDEN_TEXT, HIDDEN_NOTE
+            return HIDDEN_TEXT, EvidenceRejection.UNSUPPORTED_NUMBER
     # Numeric equality alone cannot catch a wrong r/β sign or changing
     # p>0.05 into p<0.05. Named statistics must match the supplied text.
     supported_statistics = _statistics(source)
     for stat in _statistics(note):
         if stat not in supported_statistics:
-            return HIDDEN_TEXT, HIDDEN_NOTE
+            return HIDDEN_TEXT, EvidenceRejection.UNSUPPORTED_STATISTIC
     for claim, evidence in _DESIGNS:
         if claim.search(note) and not evidence.search(source + "\n" +
                                                        str(paper.get("title") or "")):
-            return HIDDEN_TEXT, HIDDEN_NOTE
+            return HIDDEN_TEXT, EvidenceRejection.UNSUPPORTED_DESIGN
     # Strong causation is not supported by correlational evidence. Even an RCT
     # needs contextual interpretation; do not let the model assert certainty.
     for match in _CAUSAL.finditer(note):
         window = note[max(0, match.start() - 6):match.start()]
         if not _NEGATION.search(window):
-            return HIDDEN_TEXT, HIDDEN_NOTE
+            return HIDDEN_TEXT, EvidenceRejection.CAUSAL_WORDING
     if ("显著" in note and not re.search(
             r"significan|p\s*[<=>≤]|统计学|显著|confidence interval|置信区间",
             source, re.I)):
-        return HIDDEN_TEXT, HIDDEN_NOTE
-    return note, ""
+        return HIDDEN_TEXT, EvidenceRejection.UNSUPPORTED_SIGNIFICANCE
+    return note, None
+
+
+def audit_claim(text: str, paper: dict, *, strict_direction: bool = False) -> tuple[str, str]:
+    """Return safe text and the existing generic warning for display."""
+    safe, reason = audit_claim_with_reason(text, paper, strict_direction=strict_direction)
+    return safe, HIDDEN_NOTE if reason is not None else ""
 
 
 def audit_overview(text: str, papers: list[dict]) -> str:

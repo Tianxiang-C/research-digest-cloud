@@ -108,19 +108,24 @@ def _request(provider: str, model: str, system: str, prompt: str,
 
 def generate(system: str, prompt: str, cfg: dict, *, sub: dict | None = None,
              json_mode: bool = False, max_tokens: int = 8192,
-             validate: Callable[[str], T] | None = None) -> T | str:
+             validate: Callable[[str], T] | None = None,
+             on_provider_failure: Callable[[], None] | None = None) -> T | str:
     """Try primary, then configured fallback. Validate *before* declaring success.
 
     The fallback is never attempted if its API key is absent. Configuring a
     paid fallback is an explicit choice made by adding its key and enabling it.
+    The optional callback distinguishes provider failures from rejected output.
     """
     failures = []
     targets = _targets(cfg, sub)
     for index, (provider, model) in enumerate(targets):
         secret_name, _ = PROVIDERS[provider]
         if not env(secret_name):
+            if on_provider_failure:
+                on_provider_failure()
             failures.append(f"{provider}: 未设置 {secret_name}")
             continue
+        received_output = False
         try:
             # Prefer the independent provider promptly if Gemini is
             # genuinely unavailable, but permit one retry for transient 503.
@@ -131,10 +136,13 @@ def generate(system: str, prompt: str, cfg: dict, *, sub: dict | None = None,
             result = _request(provider, model, system, prompt,
                               json_mode=json_mode, max_tokens=max_tokens,
                               fast_failover=(provider == "gemini" and bool(has_other_provider)))
+            received_output = True
             value = validate(result) if validate else result
             LOG.info("AI 请求成功: %s / %s", provider, model)
             return value
         except Exception as exc:
+            if not received_output and on_provider_failure:
+                on_provider_failure()
             # Never log raw exception payloads, which may include service data.
             status = getattr(exc, "status_code", None)
             reason = type(exc).__name__ + (f" (HTTP {status})" if status else "")

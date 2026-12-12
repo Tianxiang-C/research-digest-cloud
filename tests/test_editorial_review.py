@@ -415,9 +415,9 @@ def test_review_validator_requires_cross_reference_for_multi_paper_group():
 
 def test_review_validator_rejects_method_only_multi_reference_sentence():
     items=[
-        {"ref":"R1","paper":{"key":"a","abstract":"The study used RI-CLPM to examine depression and eating behavior."},
+        {"ref":"R1","paper":{"key":"a","abstract":"The longitudinal study used RI-CLPM to examine depression and eating behavior."},
          "note":{"summary":"抑郁症状预测后续情绪性进食增加","evidence_level":"摘要级"},"contexts":[]},
-        {"ref":"R2","paper":{"key":"b","abstract":"The study used RI-CLPM to examine activity and emotional eating."},
+        {"ref":"R2","paper":{"key":"b","abstract":"The longitudinal study used RI-CLPM to examine activity and emotional eating."},
          "note":{"summary":"身体活动预测后续情绪性进食下降","evidence_level":"摘要级"},"contexts":[]},
     ]
     method_only={"paragraphs":[{"sentences":[
@@ -459,7 +459,12 @@ def test_polish_accepts_shorter_complete_rewrite(monkeypatch):
             groups={"groups":[["R1","R2","R3","R4"],["R5","R6","R7","R8"],["R9"]]}
             return kwargs["validate"](json.dumps(groups))
         if prompt.startswith("将已核验"):
-            refs=[x["ref"] for x in items]
+            payload = json.loads(prompt.split("\n", 1)[1])
+            assert payload["draft"] and all(row["synthesized"] for row in payload["draft"])
+            assert [paper["ref"] for paper in payload["sources"]] == [
+                f"R{i}" for i in range(1, 9)
+            ]
+            refs = [paper["ref"] for paper in payload["sources"]]
             return kwargs["validate"](json.dumps({"paragraphs":[{"sentences":[
                 {"text":"研究发现身体意象与进食行为存在相关关系","refs":refs[i:i+4]}
                 for i in range(0,len(refs),4)]}]}))
@@ -471,7 +476,13 @@ def test_polish_accepts_shorter_complete_rewrite(monkeypatch):
     cfg={}
     rows,ok=review.synthesize_issue(items,cfg,use_ai=True)
     assert ok and cfg["_review_diagnostics"]["polish"]=="accepted"
-    assert len({row["paragraph"] for row in rows})==1
+    themes = [row for row in rows if row.get("synthesized")]
+    assert len({row["paragraph"] for row in themes}) == 1
+    assert {ref for row in themes for ref in row["refs"]} == {f"R{i}" for i in range(1, 9)}
+    independent = [row for row in rows if row.get("singleton")]
+    assert [row["refs"] for row in independent] == [["R9"]]
+    assert cfg["_review_diagnostics"]["retained_findings"] == 1
+    assert cfg["_review_diagnostics"]["integrated"] == 8
 
 
 def test_flagged_note_recovery_only_accepts_revalidated_findings(monkeypatch):
@@ -1005,7 +1016,7 @@ def test_review_validator_rejects_vague_selective_path_summary_for_distinct_stud
         {"ref": "R1", "paper": {
             "key": "kim",
             "title": "Body image and depressive symptoms in adolescents",
-            "abstract": "The study used RI-CLPM. Within-person body image and depressive symptoms were reciprocally associated; perceived weight status did not predict later body image or depressive symptoms."
+            "abstract": "The study used RI-CLPM. Within-person body image and depressive symptoms were prospectively and reciprocally associated; perceived weight status did not predict later body image or depressive symptoms."
         }, "note": {
             "summary": "身体意象与抑郁症状存在个体内互惠关联；感知体重偏重对后续身体意象和抑郁症状的预测均不显著",
             "evidence_level": "摘要级"
@@ -1013,7 +1024,7 @@ def test_review_validator_rejects_vague_selective_path_summary_for_distinct_stud
         {"ref": "R2", "paper": {
             "key": "zhou",
             "title": "Depressive symptoms, expressive suppression and eating behaviors in Chinese adolescents",
-            "abstract": "Depressive symptoms predicted later expressive suppression and eating behaviors; reverse paths from eating behavior to depressive symptoms were not significant."
+            "abstract": "A prospective RI-CLPM showed depressive symptoms predicted later expressive suppression and eating behaviors; reverse paths from eating behavior to depressive symptoms were not significant."
         }, "note": {
             "summary": "抑郁症状预测后续情绪表达抑制及饮食行为，未发现饮食行为反向预测抑郁症状",
             "evidence_level": "全文节选级"
@@ -1323,3 +1334,336 @@ def test_synthesis_excludes_method_only_notes_without_source_audit(monkeypatch):
     assert not integrated
     assert rows[0]["text"].startswith("题名涉及")
     assert "三波纵向设计" not in rows[0]["text"]
+
+
+def test_fallback_separates_independent_notes_from_withheld_items():
+    items = [
+        {"ref": "R1", "paper": {"title": "Complete study"},
+         "note": {"summary": "身体意象与抑郁症状呈负向关联。", "evidence_level": "摘要级"}},
+        {"ref": "R2", "paper": {"title": "Unverified study"},
+         "note": {"summary": "研究发现身体意象", "quality_note": "未通过核验"}},
+        {"ref": "R3", "paper": {"title": "Title only"},
+         "note": {"evidence_level": "标题级"}},
+    ]
+    rows = review._fallback(items)
+    assert rows[0]["independent"] is True
+    assert rows[1]["withheld"] is True
+    assert rows[2]["withheld"] is True
+
+
+def test_cross_reference_failure_has_a_distinct_safe_error_category():
+    assert review._error_kind(ValueError("跨文献综合句未呈现研究发现")) == "cross_reference"
+    assert review._error_kind(ValueError("综述段落数量错误")) == "schema"
+
+
+def test_cross_reference_validation_gets_one_targeted_repair_before_splitting(monkeypatch):
+    items = [
+        {"ref": "R1", "paper": {
+            "key": "a", "title": "Body image and depressive symptoms",
+            "abstract": "Body image was negatively associated with depressive symptoms."
+        }, "note": {"summary": "身体意象与抑郁症状呈负向关联。", "evidence_level": "摘要级"},
+         "contexts": []},
+        {"ref": "R2", "paper": {
+            "key": "b", "title": "Sleep disturbance and depressive symptoms",
+            "abstract": "Sleep disturbance predicted later depressive symptoms."
+        }, "note": {"summary": "睡眠紊乱预测后续抑郁症状。", "evidence_level": "摘要级"},
+         "contexts": []},
+        {"ref": "R3", "paper": {
+            "key": "c", "title": "Depressive symptoms, expressive suppression and eating behavior",
+            "abstract": "Depressive symptoms predicted expressive suppression and eating behavior."
+        }, "note": {"summary": "抑郁症状预测后续情绪表达抑制和饮食行为。", "evidence_level": "摘要级"},
+         "contexts": []},
+    ]
+    calls = []
+
+    def fake_generate(system, prompt, _cfg, **kwargs):
+        if system == review.GROUP_SYSTEM:
+            return kwargs["validate"](json.dumps({"groups": [["R1", "R2", "R3"]]}))
+        assert system == review.SYSTEM
+        calls.append(prompt)
+        if len(calls) == 1:
+            rejected = {"paragraphs": [{"sentences": [{
+                "text": "三项研究均发现抑郁症状与心理健康存在关联。",
+                "refs": ["R1", "R2", "R3"],
+            }]}]}
+            return kwargs["validate"](json.dumps(rejected, ensure_ascii=False))
+        accepted = {"paragraphs": [{"sentences": [{
+            "text": "身体意象与抑郁症状呈负向关联；睡眠紊乱预测后续抑郁症状；抑郁症状预测后续情绪表达抑制。",
+            "refs": ["R1", "R2", "R3"],
+        }]}]}
+        return kwargs["validate"](json.dumps(accepted, ensure_ascii=False))
+
+    monkeypatch.setattr(review, "generate", fake_generate)
+    monkeypatch.setattr(review, "audit_claim", lambda *_args, **_kwargs: ([], None))
+    monkeypatch.setattr(review, "_audit_methods", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(review, "_verify_source_notes", lambda *_args, **_kwargs: None)
+    cfg = {"settings": {"ai": {"cache_enabled": False},
+                        "dual_delivery": {"review_style": False}}}
+
+    rows, integrated = review.synthesize_issue(items, cfg, use_ai=True)
+
+    assert integrated
+    assert len(calls) == 2
+    assert "candidate_constructs" in calls[0]
+    assert "上一轮输出未通过跨文献表述校验" in calls[1]
+    assert cfg["_review_diagnostics"]["repair_attempts"] == 1
+    assert cfg["_review_diagnostics"]["repair_successes"] == 1
+    assert cfg["_review_diagnostics"]["splits"] == 0
+    assert cfg["_review_diagnostics"]["validation_rejections"] == {
+        "synthesis:cross_reference_specificity": 1
+    }
+
+
+@pytest.fixture
+def repair_papers():
+    return [
+        {"ref": "R1", "paper": {
+            "key": "first", "title": "Body image and depressive symptoms",
+            "abstract": "Body image was negatively associated with depressive symptoms.",
+        }, "note": {"findings": "身体意象与抑郁症状呈负向关联。", "evidence_level": "摘要级"},
+         "contexts": []},
+        {"ref": "R2", "paper": {
+            "key": "second", "title": "Sleep disturbance and depressive symptoms",
+            "abstract": "Sleep disturbance predicted later depressive symptoms.",
+        }, "note": {"findings": "睡眠紊乱预测后续抑郁症状。", "evidence_level": "摘要级"},
+         "contexts": []},
+    ]
+
+
+@pytest.mark.parametrize(("rows", "code"), [
+    ([{"text": "两项研究使用纵向模型考察抑郁症状。", "refs": ["R1", "R2"]},
+      {"text": "另一项研究观察抑郁症状。", "refs": ["R3"]}], "sentence_format"),
+    ([{"text": "两项研究使用纵向模型考察抑郁症状。", "refs": ["R1", "R2"]},
+      {"text": "传统 CLPM 可分离稳定个体间差异与个体内变化。", "refs": ["R1"]}], "method_guard"),
+    ([{"text": "两项研究使用纵向模型考察抑郁症状。", "refs": ["R1", "R2"]},
+      {"text": "研究证明身体意象导致抑郁症状。", "refs": ["R1"]}], "evidence_check"),
+    ([{"text": "研究考察身体意象及抑郁症状。", "refs": ["R1"]}], "reference_coverage"),
+    ([{"text": "身体意象与抑郁症状相关。", "refs": ["R1"]},
+      {"text": "睡眠紊乱预测后续抑郁症状。", "refs": ["R2"]}], "cross_reference_missing"),
+])
+def test_nonrepairable_rejection_takes_precedence(monkeypatch, repair_papers, rows, code):
+    calls = []
+
+    def fake_generate(system, prompt, cfg, *, validate, **kwargs):
+        calls.append(prompt)
+        return validate(json.dumps({"paragraphs": [{"sentences": rows}]}))
+
+    monkeypatch.setattr(review, "generate", fake_generate)
+    cfg = {}
+    _, integrated = review.synthesize_issue(repair_papers, cfg, use_ai=True)
+    assert not integrated and len(calls) == 1
+    assert cfg["_review_diagnostics"]["repair_attempts"] == 0
+    assert cfg["_review_diagnostics"]["validation_rejections"] == {f"synthesis:{code}": 1}
+
+
+@pytest.mark.parametrize("provider_failure", ["primary", "fallback", None])
+def test_repair_requires_wording_only_across_model_fallbacks(
+        monkeypatch, repair_papers, provider_failure):
+    from digest import llm
+
+    calls = []
+    cfg = {"settings": {"ai": {
+        "provider": "gemini", "fallback": {"enabled": True, "provider": "deepseek"},
+    }}}
+    monkeypatch.setattr(llm, "env", lambda name: (
+        "synthetic" if name in {"GEMINI_API_KEY", "DEEPSEEK_API_KEY"} else ""))
+    monkeypatch.setattr(review, "generate", llm.generate)
+
+    def fake_request(provider, model, system, prompt, **kwargs):
+        calls.append(provider)
+        if (provider, provider_failure) in {("gemini", "primary"), ("deepseek", "fallback")}:
+            raise RuntimeError("synthetic provider outage")
+        return json.dumps({"paragraphs": [{"sentences": [{
+            "text": "两项研究使用纵向模型考察抑郁症状。", "refs": ["R1", "R2"],
+        }]}]})
+
+    monkeypatch.setattr(llm, "_request", fake_request)
+    rows, integrated = review.synthesize_issue(repair_papers, cfg, use_ai=True)
+    expected = 0 if provider_failure else 1
+    assert calls == ["gemini", "deepseek"] * (1 + expected)
+    assert not integrated
+    assert {ref for row in rows for ref in row["refs"]} == {"R1", "R2"}
+    assert cfg["_review_diagnostics"]["repair_attempts"] == expected
+
+
+def test_cached_wording_rejection_cannot_trigger_repair(monkeypatch, repair_papers):
+    stale = {"paragraphs": [{"sentences": [{
+        "text": "两项研究使用纵向模型考察抑郁症状。", "refs": ["R1", "R2"],
+    }]}]}
+
+    def read_batch(key, validate):
+        with pytest.raises(ValueError, match="未呈现研究发现"):
+            validate(json.dumps(stale))
+        return None
+
+    def fake_generate(*args, **kwargs):
+        raise RuntimeError("synthetic provider outage")
+
+    monkeypatch.setattr(review.checkpoint, "read_batch", read_batch)
+    monkeypatch.setattr(review, "generate", fake_generate)
+    cfg = {"settings": {"ai": {"cache_enabled": True}}}
+    _, integrated = review.synthesize_issue(repair_papers, cfg, use_ai=True)
+    assert not integrated
+    stats = cfg["_review_diagnostics"]
+    assert stats["attempts"] == 1 and stats["repair_attempts"] == 0
+    assert stats["errors"] == {"provider_or_transport": 1}
+
+
+def test_shared_construct_count_rejection_gets_targeted_repair(monkeypatch, repair_papers):
+    first = repair_papers[0]
+    second = repair_papers[1]
+    second["paper"].update(title=first["paper"]["title"], abstract=first["paper"]["abstract"])
+    second["note"] = dict(first["note"])
+    calls = []
+
+    def fake_generate(system, prompt, cfg, *, validate, **kwargs):
+        calls.append(prompt)
+        text = "两项研究均发现抑郁症状存在负向关联。"
+        if len(calls) > 1:
+            text = "两项研究均发现身体意象与抑郁症状呈负向关联。"
+        return validate(json.dumps({"paragraphs": [{"sentences": [{
+            "text": text, "refs": ["R1", "R2"],
+        }]}]}))
+
+    monkeypatch.setattr(review, "generate", fake_generate)
+    cfg = {}
+    _, integrated = review.synthesize_issue(repair_papers, cfg, use_ai=True)
+    assert integrated and len(calls) == 2
+    assert "至少明确呈现两个具体核心构念" in calls[1]
+    assert cfg["_review_diagnostics"]["repair_successes"] == 1
+
+
+def test_repair_stops_when_soft_deadline_has_elapsed(monkeypatch, repair_papers):
+    now = [0]
+    calls = []
+
+    def fake_generate(system, prompt, cfg, *, validate, **kwargs):
+        calls.append(prompt)
+        now[0] = 240
+        return validate(json.dumps({"paragraphs": [{"sentences": [{
+            "text": "两项研究使用纵向模型考察抑郁症状。", "refs": ["R1", "R2"],
+        }]}]}))
+
+    monkeypatch.setattr(review.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(review, "generate", fake_generate)
+    cfg = {}
+    _, integrated = review.synthesize_issue(repair_papers, cfg, use_ai=True)
+    assert not integrated and len(calls) == 1
+    assert cfg["_review_diagnostics"]["repair_attempts"] == 0
+
+
+@pytest.mark.parametrize(("quotes_match", "near_budget"), [
+    (True, False), (False, False), (True, True),
+])
+def test_repaired_comparison_must_pass_per_source_audit(
+        monkeypatch, repair_papers, quotes_match, near_budget):
+    quotes = {item["ref"]: [item["paper"]["abstract"]] for item in repair_papers}
+    claims = {item["ref"]: item["note"]["findings"].rstrip("。") for item in repair_papers}
+    call_order = []
+
+    def fake_generate(system, prompt, cfg, *, validate, **kwargs):
+        call_order.append(system)
+        if system == review._SOURCE_AUDIT_SYSTEM:
+            return validate(json.dumps({"papers": [
+                {"ref": ref, "status": "supported", "evidence": evidence}
+                for ref, evidence in quotes.items()
+            ]}))
+        if system == review._SYNTHESIS_AUDIT_SYSTEM:
+            return validate(json.dumps({"sentences": [{
+                "id": "S1", "status": "supported", "claims_by_ref": claims,
+                "evidence_by_ref": quotes if quotes_match else {
+                    "R1": quotes["R2"], "R2": quotes["R1"],
+                },
+            }]}))
+        draft = "两项研究使用纵向模型考察抑郁症状。"
+        if "上一轮输出未通过跨文献表述校验" in prompt:
+            draft = "；".join(claims.values()) + "。"
+        return validate(json.dumps({"paragraphs": [{"sentences": [{
+            "text": draft, "refs": ["R1", "R2"],
+        }]}]}))
+
+    monkeypatch.setattr(review, "generate", fake_generate)
+    if near_budget:
+        verify_source_notes = review._verify_source_notes
+
+        def verify_notes_with_spent_budget(items, cfg, stats):
+            verify_source_notes(items, cfg, stats)
+            stats["attempts"] = 10
+
+        monkeypatch.setattr(review, "_verify_source_notes", verify_notes_with_spent_budget)
+    cfg = {"settings": {"dual_delivery": {"review_style": True}}}
+    rows, integrated = review.synthesize_issue(repair_papers, cfg, use_ai=True)
+    expected_calls = [review._SOURCE_AUDIT_SYSTEM, review.SYSTEM]
+    if not near_budget:
+        expected_calls += [review.SYSTEM, review._SYNTHESIS_AUDIT_SYSTEM]
+    assert call_order == expected_calls
+    assert integrated is (quotes_match and not near_budget)
+    assert cfg["_review_diagnostics"]["repair_attempts"] == int(not near_budget)
+    assert cfg["_review_diagnostics"]["repair_successes"] == int(integrated)
+    assert all(row.get("synthesized") if integrated else row.get("singleton") for row in rows)
+
+
+def test_render_review_separates_themes_independent_notes_and_withheld_items(monkeypatch):
+    items = []
+    for i in range(1, 6):
+        items.append({
+            "ref": f"R{i}",
+            "paper": {
+                "key": f"k{i}", "title": f"Topic {i}", "year": 2025,
+                "authors": [{"family": f"Author{i}"}],
+                "abstract": "A synthetic abstract.",
+                "apa7": f"APA reference {i}.",
+                "apa7_html": f"APA reference {i}.",
+            },
+            "note": {"evidence_level": "摘要级"},
+            "contexts": [],
+        })
+    rows = [
+        {"text": "身体意象与抑郁症状呈负向关联", "refs": ["R1", "R2"],
+         "paragraph": 0, "synthesized": True},
+        {"text": "睡眠紊乱预测后续抑郁症状", "refs": ["R3"],
+         "paragraph": 1, "independent": True, "singleton": True, "retained": True},
+        {"text": "情绪抑制预测后续饮食行为", "refs": ["R4"],
+         "paragraph": 2, "independent": True, "retained": True},
+        {"text": "该研究解读未通过核验", "refs": ["R5"],
+         "paragraph": 3, "withheld": True},
+    ]
+    items[0]["contexts"] = [("Synthetic scholar", "Synthetic cited work")]
+    counts = [{"citation_scholar": "Synthetic scholar"}]
+    monkeypatch.setattr(review, "prepare", lambda _sections: (items, counts))
+    monkeypatch.setattr(review, "synthesize_issue", lambda *_args, **_kwargs: (rows, True))
+    cfg = {"_review_diagnostics": {
+        "integrated": 2, "eligible": 2, "singleton_groups": 1,
+        "retained_findings": 2, "withheld_findings": 1,
+    }}
+
+    html_output, markdown_output = review.render_review(
+        [({}, [], {"papers": []})], datetime(2026, 1, 1), cfg,
+        title_prefix="测试简报", use_ai=False,
+    )
+
+    assert "## 本期导读" in markdown_output
+    assert "## 主题综述" in markdown_output
+    assert "## 独立研究速览" in markdown_output
+    assert "## 暂不纳入结果的文献" in markdown_output
+    assert "## 引用追踪" in markdown_output
+    assert "## 参考文献（APA 7）" in markdown_output
+    theme = markdown_output.split("## 主题综述", 1)[1].split("## 独立研究速览", 1)[0]
+    independent = markdown_output.split("## 独立研究速览", 1)[1].split("## 暂不纳入结果的文献", 1)[0]
+    withheld = markdown_output.split("## 暂不纳入结果的文献", 1)[1].split("## 引用追踪", 1)[0]
+    assert "身体意象" in theme and "睡眠紊乱" not in theme
+    assert "睡眠紊乱" in independent and "情绪抑制" in independent
+    assert "身体意象" not in independent
+    assert "未通过核验" in withheld
+    assert "另有 2 篇以独立研究速览呈现" in markdown_output
+    assert "另保留" not in markdown_output
+    html_theme = html_output.split("<h2>主题综述</h2>", 1)[1].split("<h2>", 1)[0]
+    html_independent = html_output.split("<h2>独立研究速览</h2>", 1)[1].split("<h2>", 1)[0]
+    html_withheld = html_output.split("<h2>暂不纳入结果的文献</h2>", 1)[1].split("<h2>", 1)[0]
+    html_citations = html_output.split("<h2>引用追踪</h2>", 1)[1].split("<h2>", 1)[0]
+    assert "身体意象" in html_theme and "睡眠紊乱" not in html_theme
+    assert "睡眠紊乱" in html_independent and "情绪抑制" in html_independent
+    assert "未通过核验" in html_withheld
+    assert "<p>施引论文" in html_citations and "</p><p>另有 1 条作品被引计数变化" in html_citations
+    assert "Synthetic cited work" in html_citations
+    assert html_output.count("APA reference ") == markdown_output.count("APA reference ") == 5

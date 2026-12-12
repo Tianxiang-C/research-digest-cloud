@@ -101,3 +101,12 @@ The synthesis and final-polish prompts now receive an explicit paragraph-count i
 The independent source audit still receives the original draft note and checks its claims against that paper's own source. After the audit, a conservative text-completeness guard removes only obvious unfinished fields (for example, a finding ending at “表现出” or an open punctuation mark). If no complete findings or summary remains, the note is withheld; if another complete primary field exists, that field may be retained. The application never completes, paraphrases, or repairs an unfinished finding.
 
 These checks improve output-shape consistency and prevent visibly incomplete single-paper text from appearing as a result. They do not establish that a real model can produce a valid comparative synthesis. A new controlled no-mail preview and the same per-source claim/evidence verification remain mandatory.
+
+
+## 2026-12-11：第 20 次预览后的针对性优化
+
+- PR #31、#32 已合并；第 20 次无邮件预览工作流成功，但真实报告仍未形成跨文献综合。
+- 本轮高层诊断显示，主要拒绝来自跨文献句没有明确结果表达，以及没有逐篇点出各来源的特异构念/变量关系；这些是内容约束失败，不应通过放宽来源证据核验解决。
+- 每次尝试综合一个主题组时，仅对结果表达、逐篇具体性或构念数量三类措辞问题允许一次定向重写，受现有整期调用次数和软时限约束。程序先检查整个草稿的结构、引用覆盖、方法和证据；初稿的模型调用如遇服务故障或其他校验拒绝，则进入既有拆分或独立研究回退。重写须再次通过确定性检查及逐篇原文核验，才计为成功。剩余调用额度不足以完成重写及必要核验时，直接回退。
+- HTML 和 Markdown 均提供本期导读、主题综述、独立研究速览、引用追踪、自动核验与说明及 APA 7 参考文献。有暂不纳入结果的文献时单独列出。整期润色只处理已通过核验的主题综述，独立研究保留在速览中。
+- 定向修复只使用当前运行的论文材料和候选构念提示；不持久化原始模型响应，不把私人论文清单、报告或缓存复制到公开仓库。先运行合成回归测试，再决定是否进行下一次无邮件预览。

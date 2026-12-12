@@ -1552,8 +1552,11 @@ def test_repair_stops_when_soft_deadline_has_elapsed(monkeypatch, repair_papers)
     assert cfg["_review_diagnostics"]["repair_attempts"] == 0
 
 
-@pytest.mark.parametrize("quotes_match", [True, False])
-def test_repaired_comparison_must_pass_per_source_audit(monkeypatch, repair_papers, quotes_match):
+@pytest.mark.parametrize(("quotes_match", "near_budget"), [
+    (True, False), (False, False), (True, True),
+])
+def test_repaired_comparison_must_pass_per_source_audit(
+        monkeypatch, repair_papers, quotes_match, near_budget):
     quotes = {item["ref"]: [item["paper"]["abstract"]] for item in repair_papers}
     claims = {item["ref"]: item["note"]["findings"].rstrip("。") for item in repair_papers}
     call_order = []
@@ -1580,14 +1583,24 @@ def test_repaired_comparison_must_pass_per_source_audit(monkeypatch, repair_pape
         }]}]}))
 
     monkeypatch.setattr(review, "generate", fake_generate)
+    if near_budget:
+        verify_source_notes = review._verify_source_notes
+
+        def verify_notes_with_spent_budget(items, cfg, stats):
+            verify_source_notes(items, cfg, stats)
+            stats["attempts"] = 10
+
+        monkeypatch.setattr(review, "_verify_source_notes", verify_notes_with_spent_budget)
     cfg = {"settings": {"dual_delivery": {"review_style": True}}}
     rows, integrated = review.synthesize_issue(repair_papers, cfg, use_ai=True)
-    assert call_order == [review._SOURCE_AUDIT_SYSTEM, review.SYSTEM, review.SYSTEM,
-                          review._SYNTHESIS_AUDIT_SYSTEM]
-    assert integrated is quotes_match
-    assert cfg["_review_diagnostics"]["repair_attempts"] == 1
-    assert cfg["_review_diagnostics"]["repair_successes"] == int(quotes_match)
-    assert all(row.get("synthesized") if quotes_match else row.get("singleton") for row in rows)
+    expected_calls = [review._SOURCE_AUDIT_SYSTEM, review.SYSTEM]
+    if not near_budget:
+        expected_calls += [review.SYSTEM, review._SYNTHESIS_AUDIT_SYSTEM]
+    assert call_order == expected_calls
+    assert integrated is (quotes_match and not near_budget)
+    assert cfg["_review_diagnostics"]["repair_attempts"] == int(not near_budget)
+    assert cfg["_review_diagnostics"]["repair_successes"] == int(integrated)
+    assert all(row.get("synthesized") if integrated else row.get("singleton") for row in rows)
 
 
 def test_render_review_separates_themes_independent_notes_and_withheld_items(monkeypatch):

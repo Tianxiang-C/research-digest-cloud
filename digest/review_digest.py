@@ -411,6 +411,7 @@ def validate(raw: str, items: list[dict], *, require_cross_reference: bool = Fal
     if not isinstance(groups, list) or not min_groups <= len(groups) <= max_groups:
         raise ValueError("综述段落数量错误")
     seen, count = set(), 0
+    multi_reference_rows = []
     for group in groups:
         if not isinstance(group, dict) or set(group) != {"sentences"}:
             raise ValueError("综述段落字段错误")
@@ -429,12 +430,8 @@ def validate(raw: str, items: list[dict], *, require_cross_reference: bool = Fal
                     or len(set(refs)) != len(refs)):
                 raise ValueError("综述引文或正文格式错误")
             cited = [by_ref[x] for x in refs]
-            if len(refs) > 1 and (
-                    not _RESULT_CLAIM.search(t)
-                    or (_METHOD_ONLY_CLAIM.search(t) and not _RESULT_DIRECTION.search(t))):
-                raise ValueError("跨文献综合句未呈现研究发现，不能仅陈述方法或样本")
             if len(refs) > 1:
-                _require_specific_cross_reference(t, cited)
+                multi_reference_rows.append((t, cited))
             source = "\n".join(
                 "\n".join(part for part in (
                     _safe_note(x), str((x.get("paper") or {}).get("abstract") or ""),
@@ -447,10 +444,16 @@ def validate(raw: str, items: list[dict], *, require_cross_reference: bool = Fal
             seen.update(refs)
     if seen != set(by_ref) or count > len(items) + 5:
         raise ValueError("综述引用覆盖或句子数错误")
-    if (require_cross_reference and len(items) > 1
-            and not any(len(row["refs"]) > 1
-                        for group in groups for row in group["sentences"])):
+    if require_cross_reference and len(items) > 1 and not multi_reference_rows:
         raise ValueError("缺少跨文献综合句")
+
+    # Wording failures qualify for repair only after the entire draft has
+    # passed the deterministic structure, evidence, and method checks.
+    for t, cited in multi_reference_rows:
+        if (not _RESULT_CLAIM.search(t)
+                or (_METHOD_ONLY_CLAIM.search(t) and not _RESULT_DIRECTION.search(t))):
+            raise ValueError("跨文献综合句未呈现研究发现，不能仅陈述方法或样本")
+        _require_specific_cross_reference(t, cited)
     return data
 
 
@@ -538,17 +541,18 @@ _GROUP_CONCEPT_ALIASES = {
 }
 
 
-def _semantic_group_tokens(item: dict) -> set[str]:
+def _group_source_text(item: dict) -> str:
     paper = item.get("paper") or {}
-    text = " ".join(str(value or "") for value in (
+    return " ".join(str(value or "") for value in (
         paper.get("title"), paper.get("abstract"), paper.get("_ai_abstract"),
-        _safe_note(item))).casefold()
-    tokens = {word for word in re.findall(r"[a-z]{3,}", text)
+        _safe_note(item)))
+
+
+def _semantic_group_tokens(item: dict) -> set[str]:
+    text = _group_source_text(item)
+    tokens = {word for word in re.findall(r"[a-z]{3,}", text.casefold())
               if word not in _GROUP_IGNORE}
-    for concept, aliases in _GROUP_CONCEPT_ALIASES.items():
-        if any(alias.casefold() in text for alias in aliases):
-            tokens.add(concept)
-    return tokens
+    return tokens | _explicit_group_concepts(text)
 
 
 def _explicit_group_concepts(text: str) -> set[str]:
@@ -561,13 +565,7 @@ def _explicit_group_concepts(text: str) -> set[str]:
 
 def _require_specific_cross_reference(text: str, items: list[dict]) -> None:
     """Reject vague multi-paper summaries that do not identify the compared constructs."""
-    concept_sets = []
-    for item in items:
-        paper = item.get("paper") or {}
-        source_text = " ".join(str(value or "") for value in (
-            paper.get("title"), paper.get("abstract"), paper.get("_ai_abstract"),
-            _safe_note(item)))
-        concept_sets.append(_explicit_group_concepts(source_text))
+    concept_sets = [_explicit_group_concepts(_group_source_text(item)) for item in items]
     union = set().union(*concept_sets) if concept_sets else set()
     if len(union) < 2:
         return
@@ -1001,6 +999,17 @@ def _verify_synthesis_result(result: dict, group: list[dict], cfg: dict,
         return None
     return {"paragraphs": paragraphs}
 
+
+_SYNTHESIS_REPAIR_GUIDANCE = {
+    "cross_reference_result_claim":
+        "多引文句必须明确陈述实际研究发现或结果方向，不能只写研究主题、目的、方法或样本。",
+    "cross_reference_specificity":
+        "同一句的逐篇分句必须分别写出每个 ref 的特异构念或变量关系，不能只重复共同核心构念。",
+    "cross_reference_construct_count":
+        "比较句至少明确呈现两个具体核心构念或变量关系。",
+}
+
+
 def synthesize_issue(items: list[dict], cfg: dict, *, use_ai: bool) -> tuple[list[dict], bool]:
     stats = {"total": len(items), "eligible": 0, "integrated": 0,
              "groups": 0, "successful_groups": 0, "failed_groups": 0,
@@ -1035,44 +1044,57 @@ def synthesize_issue(items: list[dict], cfg: dict, *, use_ai: bool) -> tuple[lis
         rows = []
         for x in group:
             abstract, fulltext, _ = _source_material(x)
-            paper = x["paper"]
-            concept_text = " ".join(str(value or "") for value in (
-                paper.get("title"), abstract, paper.get("_ai_abstract"),
-                _safe_note(x)))
             rows.append({
-                "ref": x["ref"], "title": paper.get("title"),
+                "ref": x["ref"], "title": x["paper"].get("title"),
                 "evidence_level": x["note"].get("evidence_level"),
                 "reviewed_note": _safe_note(x),
-                "candidate_constructs": sorted(_explicit_group_concepts(concept_text)),
+                "candidate_constructs": sorted(_explicit_group_concepts(_group_source_text(x))),
                 "source_abstract": abstract,
                 "open_access_excerpt": fulltext,
                 "is_citing_work": bool(x["contexts"]),
             })
         return rows
-    def request(system, prompt, check, max_tokens, *, stage="synthesis"):
+    def request(system, prompt, check, max_tokens, *, stage="synthesis",
+                rejection_codes: set[str] | None = None):
         last_error = None
         def verified(raw):
             nonlocal last_error
             try:
                 return check(raw)
-            except (ValueError, TypeError, KeyError) as exc:
+            except Exception as exc:
                 last_error = _error_kind(exc)
                 _record_validation_rejection(stats, stage, exc)
+                if rejection_codes is not None:
+                    rejection_codes.add(_validation_error_code(exc))
                 raise
+
         key = checkpoint.fingerprint(system, prompt, cfg, sub, max_tokens=max_tokens) if cache_enabled else None
         try:
             result = checkpoint.read_batch(key, verified) if key else None
             if result is not None:
                 stats["cache_hits"] += 1
                 return result
+            # Eligibility comes only from this live generation, even if a
+            # stale checkpoint also failed validation.
+            last_error = None
+            provider_options = {}
+            if rejection_codes is not None:
+                rejection_codes.clear()
+                provider_options["on_provider_failure"] = (
+                    lambda: rejection_codes.add("provider_or_transport")
+                )
             stats["attempts"] += 1
             result = generate(system, prompt, cfg, sub=sub, json_mode=True,
-                              max_tokens=max_tokens, validate=verified)
+                              max_tokens=max_tokens, validate=verified, **provider_options)
+            if rejection_codes is not None:
+                rejection_codes.clear()
             if key:
                 checkpoint.write_batch(key, result)
             return result
         except Exception as exc:
             kind = last_error or _error_kind(exc)
+            if rejection_codes and "provider_or_transport" in rejection_codes:
+                kind = "provider_or_transport"
             stats["errors"][kind] = stats["errors"].get(kind, 0) + 1
             LOG.warning("综述阶段失败（%s）", kind)
             return None
@@ -1116,7 +1138,8 @@ def synthesize_issue(items: list[dict], cfg: dict, *, use_ai: bool) -> tuple[lis
                 withheld.append(item)
                 continue
             rows.append({"text": text.rstrip("。；"), "refs": [item["ref"]],
-                         "paragraph": paragraph, "singleton": True, "retained": True})
+                         "paragraph": paragraph, "independent": True,
+                         "singleton": True, "retained": True})
             stats["singleton_groups"] += 1
             stats["retained_findings"] += 1
             paragraph += 1
@@ -1138,49 +1161,27 @@ def synthesize_issue(items: list[dict], cfg: dict, *, use_ai: bool) -> tuple[lis
                   "如果无法找到可直接比较的共同发现，不要编造关联，验证失败后由程序拆成独立研究处理。"
                   + _paragraph_instruction(len(group)) + "\n"
                   + json.dumps(payload(group), ensure_ascii=False))
-        check_synthesis = lambda raw: validate(
-            raw, group, require_cross_reference=True, stats=stats)
-        rejection_before = dict(stats.get("validation_rejections") or {})
-        result = request(SYSTEM, prompt, check_synthesis, 3000,
-                         stage="synthesis")
-        # One bounded repair is allowed only for deterministic cross-paper
-        # wording failures. Source-evidence failures and provider errors still
-        # fail closed and proceed to the existing independent-note fallback.
-        if result is None and stats["attempts"] < 12:
-            current_rejections = stats.get("validation_rejections") or {}
-            repair_codes = {
-                key.split(":", 1)[1]
-                for key, count in current_rejections.items()
-                if key.startswith("synthesis:")
-                and count > rejection_before.get(key, 0)
-            }
-            repairable = {
-                "cross_reference_result_claim",
-                "cross_reference_specificity",
-                "cross_reference_construct_count",
-            }
-            if repair_codes and repair_codes.issubset(repairable):
-                guidance = []
-                if "cross_reference_result_claim" in repair_codes:
-                    guidance.append(
-                        "多引文句必须明确陈述实际研究发现或结果方向，不能只写研究主题、目的、方法或样本。")
-                if "cross_reference_specificity" in repair_codes:
-                    guidance.append(
-                        "同一句的逐篇分句必须分别写出每个 ref 的特异构念或变量关系，不能只重复共同核心构念。")
-                if "cross_reference_construct_count" in repair_codes:
-                    guidance.append(
-                        "比较句至少明确呈现两个具体核心构念或变量关系。")
-                repair_prompt = (
-                    prompt + "\n\n上一轮输出未通过跨文献表述校验。请重写本批，针对性修正：\n- "
-                    + "\n- ".join(guidance)
-                    + "\n不要重复被拒绝的泛化句；candidate_constructs 只是定位提示，"
-                    "必须回到各篇原文和已核验解读确认。不得补造变量、方向、显著性或共同机制。"
-                )
-                stats["repair_attempts"] += 1
-                result = request(SYSTEM, repair_prompt, check_synthesis, 3000,
-                                 stage="synthesis_repair")
-                if result is not None:
-                    stats["repair_successes"] += 1
+        def check_synthesis(raw):
+            return validate(raw, group, require_cross_reference=True, stats=stats)
+
+        rejection_codes = set()
+        result = request(SYSTEM, prompt, check_synthesis, 3000, stage="synthesis",
+                         rejection_codes=rejection_codes)
+        repaired = (result is None and bool(rejection_codes)
+                    and rejection_codes <= _SYNTHESIS_REPAIR_GUIDANCE.keys()
+                    and stats["attempts"] < 12 and time.monotonic() < deadline)
+        if repaired:
+            guidance = [message for code, message in _SYNTHESIS_REPAIR_GUIDANCE.items()
+                        if code in rejection_codes]
+            repair_prompt = (
+                prompt + "\n\n上一轮输出未通过跨文献表述校验。请重写本批，针对性修正：\n- "
+                + "\n- ".join(guidance)
+                + "\n不要重复被拒绝的泛化句；candidate_constructs 只是定位提示，"
+                "必须回到各篇原文和已核验解读确认。不得补造变量、方向、显著性或共同机制。"
+            )
+            stats["repair_attempts"] += 1
+            result = request(SYSTEM, repair_prompt, check_synthesis, 3000,
+                             stage="synthesis_repair")
         if result is not None and use_ai and enabled(cfg.get("settings") or {}):
             result = _verify_synthesis_result(result, group, cfg, stats, deadline)
         if result is None and len(group) > 1 and extra >= 2:
@@ -1193,6 +1194,7 @@ def synthesize_issue(items: list[dict], cfg: dict, *, use_ai: bool) -> tuple[lis
             stats["failed_groups"] += 1
             unresolved.extend(group)
             continue
+        stats["repair_successes"] += int(repaired)
         stats["successful_groups"] += 1
         stats["integrated"] += len(group)
         for part in result["paragraphs"]:
@@ -1202,8 +1204,11 @@ def synthesize_issue(items: list[dict], cfg: dict, *, use_ai: bool) -> tuple[lis
     integrated = stats["integrated"] > 0
     # One optional bounded final editorial pass over successful material only.
     # Never replace successful content with failed output or introduce a new ID.
-    if integrated and len(items) <= 15 and paragraph > 1 and stats["attempts"] < 12 and time.monotonic() < deadline:
-        used = {r for row in rows for r in row["refs"]}
+    theme_rows = [row for row in rows if row.get("synthesized")]
+    theme_paragraphs = {row["paragraph"] for row in theme_rows}
+    if (len(items) <= 15 and len(theme_paragraphs) > 1 and stats["attempts"] < 12
+            and time.monotonic() < deadline):
+        used = {r for row in theme_rows for r in row["refs"]}
         polished_items = [x for x in supported if x["ref"] in used]
         polish_prompt = ("将已核验的主题段落编辑为连贯精简的整期综述。"
                          "必须进行实质编辑：优先合并同一主题内重复背景和方法，比较研究发现的方向、相同点与差异。"
@@ -1212,14 +1217,14 @@ def synthesize_issue(items: list[dict], cfg: dict, *, use_ai: bool) -> tuple[lis
                          "保留已核验的来源专属子句及其变量方向，不得把不同论文的发现合并成未经原文支持的共同路径；润色后将重新逐篇核验。"
                          "段落数量遵守本批输入末尾的段落数约束，不把无关领域强行关联，不把预测写成促进、导致或证明。"
                          + _paragraph_instruction(len(polished_items)) + "\n"
-                         + json.dumps({"draft": rows, "sources": payload(polished_items)}, ensure_ascii=False))
+                         + json.dumps({"draft": theme_rows, "sources": payload(polished_items)}, ensure_ascii=False))
         def check_polish(raw):
-            result = validate(raw, polished_items, stats=stats)
+            result = validate(raw, polished_items, require_cross_reference=True, stats=stats)
             updated = [row for group in result["paragraphs"] for row in group["sentences"]]
-            original_multi = sum(1 for row in rows if len(row["refs"]) > 1)
+            original_multi = sum(1 for row in theme_rows if len(row["refs"]) > 1)
             updated_multi = sum(1 for row in updated if len(row["refs"]) > 1)
-            required_reduction = max(1, (len(rows) + 9) // 10)
-            sentence_reduction = len(updated) <= len(rows) - required_reduction
+            required_reduction = max(1, (len(theme_rows) + 9) // 10)
+            sentence_reduction = len(updated) <= len(theme_rows) - required_reduction
             cross_paper_gain = updated_multi > original_multi
             if not (sentence_reduction or cross_paper_gain):
                 raise ValueError("整期润色未形成实质整合")
@@ -1233,10 +1238,11 @@ def synthesize_issue(items: list[dict], cfg: dict, *, use_ai: bool) -> tuple[lis
         result = request(SYSTEM, polish_prompt, check_polish, 3000,
                          stage="polish")
         if result is not None:
-            rows = [{**row, "paragraph": i, "synthesized": True}
-                    for i, group in enumerate(result["paragraphs"])
-                    for row in group["sentences"]]
-            paragraph = len(result["paragraphs"])
+            rows = [
+                {**row, "paragraph": i, "synthesized": True}
+                for i, group in enumerate(result["paragraphs"])
+                for row in group["sentences"]
+            ] + [row for row in rows if row.get("independent")]
             stats["polish"] = "accepted"
         else:
             stats["polish"] = "retained_verified_groups"
@@ -1260,7 +1266,7 @@ def synthesize_issue(items: list[dict], cfg: dict, *, use_ai: bool) -> tuple[lis
             withheld.append(item)
             continue
         rows.append({"text": text.rstrip("。；"), "refs": [item["ref"]],
-                     "paragraph": paragraph, "retained": True})
+                     "paragraph": paragraph, "independent": True, "retained": True})
         stats["retained_findings"] += 1
     stats["withheld_findings"] = len(withheld) + (
         (stats.get("source_verification") or {}).get("rejected", 0)
@@ -1323,10 +1329,7 @@ def render_review(sections: list[tuple], now: datetime, cfg: dict, *,
         return text + ("（" + citations + "）。" if citations else "。")
 
     synthesized_rows = [row for row in rows if row.get("synthesized")]
-    independent_rows = [
-        row for row in rows
-        if not row.get("synthesized") and not row.get("withheld")
-    ]
+    independent_rows = [row for row in rows if row.get("independent")]
     withheld_rows = [row for row in rows if row.get("withheld")]
 
     theme_groups = {}
@@ -1337,7 +1340,7 @@ def render_review(sections: list[tuple], now: datetime, cfg: dict, *,
     independent_paragraphs = [
         format_row(
             row,
-            "补充研究发现（未完成跨论文综合）：" 
+            "补充研究发现（未完成跨论文综合）："
             if row.get("retained") and not row.get("singleton") else ""
         )
         for row in independent_rows
@@ -1356,8 +1359,6 @@ def render_review(sections: list[tuple], now: datetime, cfg: dict, *,
     else:
         intro = (f"综合未生成：本期未形成可安全核验的跨文献综合；"
                  f"{len(independent_rows)} 篇通过基础检查的研究以独立速览呈现。")
-    if fallback_count:
-        intro += f" 另保留 {fallback_count} 篇未能完成综合、但通过基础核验的单篇发现。"
     sample = cfg.get("_citation_preview")
     if sample is not None:
         intro = "【实际施引关系样本测试】近期发表的真实引用关系样本，不代表新增提醒；不发送邮件、不写投递或追踪基线。" + intro
@@ -1379,7 +1380,6 @@ def render_review(sections: list[tuple], now: datetime, cfg: dict, *,
                           for name, count in sorted(counts_by_scholar.items()))
         context.append("另有 " + str(len(events)) + " 条作品被引计数变化（" + detail +
                        "）；这不是具体施引论文，不纳入研究结论。")
-    context_text = "\n\n".join(context)
 
     # Bibliography follows deterministic author/year order, with scope and
     # original metadata, including papers that lack AI notes.
@@ -1460,8 +1460,7 @@ def render_review(sections: list[tuple], now: datetime, cfg: dict, *,
     independent_output = independent_paragraphs or [
         "本期没有通过基础检查、可独立呈现的研究发现。"
     ]
-    withheld_output = withheld_paragraphs
-    context_output = context_text or "本期没有可报告的新增施引论文或被引计数变化。"
+    context_output = context or ["本期没有可报告的新增施引论文或被引计数变化。"]
 
     md = [
         "# " + title,
@@ -1469,10 +1468,10 @@ def render_review(sections: list[tuple], now: datetime, cfg: dict, *,
         "## 主题综述", *theme_output,
         "## 独立研究速览", *independent_output,
     ]
-    if withheld_output:
-        md.extend(["## 暂不纳入结果的文献", *withheld_output])
+    if withheld_paragraphs:
+        md.extend(["## 暂不纳入结果的文献", *withheld_paragraphs])
     md.extend([
-        "## 引用追踪", context_output,
+        "## 引用追踪", *context_output,
         "## 自动核验与说明", ending,
         "## 参考文献（APA 7）",
     ])
@@ -1491,12 +1490,11 @@ def render_review(sections: list[tuple], now: datetime, cfg: dict, *,
         html_section("主题综述", theme_output) +
         html_section("独立研究速览", independent_output)
     )
-    if withheld_output:
-        body += html_section("暂不纳入结果的文献", withheld_output)
-    body += html_section("引用追踪", [context_output])
+    if withheld_paragraphs:
+        body += html_section("暂不纳入结果的文献", withheld_paragraphs)
+    body += html_section("引用追踪", context_output)
     body += html_section("自动核验与说明", [ending])
     body += "<h2>参考文献（APA 7）</h2>"
     body += "".join("<p style='padding-left:1.5em;text-indent:-1.5em'>" + rich +
                     " <small>〔" + esc(level) + "〕</small></p>" for _, rich, level in refs)
     return body + "</main></body></html>", "\n\n".join(md)
-

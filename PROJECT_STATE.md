@@ -1,16 +1,17 @@
 # PROJECT_STATE.md — Research Digest 当前状态
 
-最后核对：2026-12-11（UTC+8）。本文件是当前状态的唯一权威入口；历史过程见 [docs/DEVELOPMENT_HISTORY.md](docs/DEVELOPMENT_HISTORY.md)。本文件只记录可公开的技术信息，不包含真实订阅、私人报告、缓存、运行日志或凭据。
+最后核对：2026-12-12（UTC+8）。本文件是当前状态的唯一权威入口；历史过程见 [docs/DEVELOPMENT_HISTORY.md](docs/DEVELOPMENT_HISTORY.md)。本文件只记录可公开的技术信息，不包含真实订阅、私人报告、缓存、运行日志或凭据。
 
 ## 1. 当前代码与运行基线
 
 - 公开源码仓库：`Tianxiang-C/research-digest-cloud`，默认分支 `main`。
-- 当前 `main` HEAD：`fedef46ee539abcfb4f99d00824af7746241d3de`，为第 20 次受控预览请求提交；其父提交 `7c2e8dcfc2438a57a42cb15fd1afcfc74b2a3d4b` 已合并 PR #32。PR #32 CI [run 48740533297](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/48740533297) 与合并后 main CI [run 48740660024](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/48740660024) 均 completed/success。
+- 本次状态更新前核对的 `main` HEAD 和功能基线为 `facbc7fb191bf2f71eca4a3fed68922a3ee08628`。最新分支位置见 [main 提交记录](https://github.com/Tianxiang-C/research-digest-cloud/commits/main/)。
 - PR #31：[段落 Schema 与不完整解读修正](https://github.com/Tianxiang-C/research-digest-cloud/pull/31) 已于 2026-12-11 Squash Merge，合并提交 `d6caa55af1381de25ef1721994205fa91f9b65cf`；PR CI 与合并后 main CI 均通过。
 - PR #32：[开发流程与编辑质量验收优化](https://github.com/Tianxiang-C/research-digest-cloud/pull/32) 已于 2026-12-11 Squash Merge，合并提交 `7c2e8dcfc2438a57a42cb15fd1afcfc74b2a3d4b`；PR CI 与合并后 main CI 均通过。
+- [PR #33](https://github.com/Tianxiang-C/research-digest-cloud/pull/33) 于 2026-12-12 09:25（UTC+8）完成 Squash Merge，合并提交为 `facbc7fb191bf2f71eca4a3fed68922a3ee08628`。PR 最终提交 `65e1e84992ad9bec2e899e102404416736c8e0b5` 的 [CI run 48912594770](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/48912594770) 与合并后的 [main CI run 48912734118](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/48912734118) 均 completed/success。本地公开源码扫描、Python 编译、Python 356 项测试和控制台 49 项测试通过。
 - 私人数据仓库：`Tianxiang-C/research-digest`，始终保持 Private；真实订阅、报告、缓存、投递回执和私人配置仅存于该仓库。
 - Cloudflare 控制台继续使用既有 Worker、OAuth、ASSETS 及私人仓库写入目标；当前已部署版本为 `18eb375a-2e12-446f-b83f-4277f5b7a6a4`，100% 流量。未经单独验收不改动控制台或认证。
-- 最近一次正式定时工作流 [run 48734856015](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/48734856015) 于 2026-12-11 15:15（UTC+8）completed/failure，失败发生在 digest 执行步骤；公开日志按设计隐藏私人程序输出，暂不能从公开证据确定具体异常原因。故障监测工作流 [run 48734956492](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/48734956492) completed/success。第 20 次无邮件预览随后运行成功，但不代表该正式发送故障已解决。未修改生产调度、SMTP 或私人配置。
+- 最近一次正式定时工作流 [run 48901435317](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/48901435317) 于 2026-12-12 07:52（UTC+8）启动，运行于 `d014be1098c83d7a8a35d3e0fa21df488454fb86`，completed/success。已核实 digest 执行及私人持久化步骤均成功，实际邮件投递未单独核验。此前 [run 48734856015](https://github.com/Tianxiang-C/research-digest-cloud/actions/runs/48734856015) 的 digest 失败原因仍未确认。
 
 ## 2. 功能与安全边界
 
@@ -26,7 +27,7 @@
 - 第 20 次预览的私人提交仅新增 AI 缓存、预览报告和用量记录；`data/state.json` 未改变，未修改扫描基线、正式投递回执、订阅或生产配置。OpenAlex Content API 文件下载数为 0；私人用量报告留在 Private 仓库。
 - PR #31 已修正段落数量契约和不完整单篇解读拦截，但真实跨文献综合仍未达标；PR #32 已优化 CI 与开发流程。自动 CI 成功不等于编辑质量验收通过。
 - 新版整期综述式推送仍为 staged/opt-in；正式日报/周报继续使用现有生产版式。
-- 目标报告采用四层组织：本期导读、可证据支持的主题综述、独立研究速览、引用追踪。只有存在真实可比较的发现时才形成跨文献综合；不强制无关论文合并，也不降低原文证据标准。
+- PR #33 为三类确定性措辞拒绝增加一次定向重写，受整期调用预算及软时限约束，并为必要的逐篇来源核验预留调用。整期润色仅处理核验通过的主题综述。HTML 和 Markdown 均提供本期导读、主题综述、独立研究速览、引用追踪、自动核验与说明及 APA 7 参考文献，有暂不纳入结果的文献时单独列出。
 
 ## 4. 开发与验收流程
 
@@ -38,11 +39,9 @@
 
 ## 5. 下一步
 
-1. 为跨文献结果句与具体性校验失败增加一次有上限的定向修复尝试；保留原文核验与 fail-closed 回退，不降低证据门槛。
-2. 将报告渲染拆分为本期导读、主题综述、独立研究速览、引用追踪和 APA 7 参考文献，避免独立摘要混在同一综述段落中。
-3. 增加确定性合成测试，覆盖不同变量路径比较、仅共享方法、异质/相反发现、单篇研究、不完整解读及引用事件。
-4. 完成代码审查、回归测试并合并后，再触发下一次受控无邮件预览；没有相关代码变化时不重复消耗真实模型调用。
-5. 新版格式只有在编辑质量达标、用户明确确认后才进入正式生产配置；不得改变当前调度、邮件量或私人订阅以“清理积压”。
+1. 第 21 次受控无邮件预览待用户明确要求。每个符合条件的主题组最多重写一次，按整期 12 次逻辑调用预算计算，新增重写每期为 0–5 次。重写通过确定性校验后进入现有逐篇核验，服务商故障转移或传输重试会影响实际 API 请求数。AI 预览默认 OpenAlex Content API 下载上限为 0。
+2. 预览后按编辑质量验收标准检查私人报告。重点核对逐篇变量关系、方向与显著性、来源归属，以及主题综述与独立研究分区。按失败阶段决定下一轮修复。
+3. 新版格式须通过编辑质量验收并经用户明确确认后方可进入正式配置。
 
 ## 6. 文档职责
 

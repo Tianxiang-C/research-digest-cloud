@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from digest import ai, daily_ai, evidence_quality as q, render
 
 ABSTRACT = (
@@ -256,3 +258,28 @@ def test_evidence_audit_checks_late_abstract_statistics_after_1500_chars():
     safe, warning = q.audit_claim("结果报告p<0.001。", p(abstract=source))
     assert safe == "结果报告p<0.001。"
     assert not warning
+
+
+@pytest.mark.parametrize(("claim", "paper", "strict_direction", "expected"), [
+    (q.HIDDEN_TEXT, p(), True, "already_hidden"),
+    ("研究发现存在关联。", p(abstract=""), True, "missing_source"),
+    ("研究纳入了3279人。", p(), True, "unsupported_number"),
+    ("结果显示相关系数r=-0.42。", p(), True, "unsupported_statistic"),
+    ("这是一项随机对照试验。", p(), True, "unsupported_design"),
+    ("体力活动与进食行为存在双向关联。",
+     p(abstract="The reverse path was not statistically significant."),
+     True, "unsupported_reciprocity"),
+    ("研究证明外貌比较导致进食障碍。", p(), True, "causal_wording"),
+    ("研究发现存在显著差异。", p(abstract="Survey results were reported."),
+     True, "unsupported_significance"),
+    ("体力活动与进食行为存在双向关联。",
+     p(abstract="The reverse path was not statistically significant."), False, None),
+])
+def test_claim_rejection_reason_preserves_legacy_result(claim, paper, strict_direction, expected):
+    safe, reason = q.audit_claim_with_reason(claim, paper, strict_direction=strict_direction)
+    legacy = q.audit_claim(claim, paper, strict_direction=strict_direction)
+    if expected is None:
+        assert reason is None and legacy == (safe, "")
+    else:
+        assert reason.value == expected
+        assert safe == q.HIDDEN_TEXT and legacy == (q.HIDDEN_TEXT, q.HIDDEN_NOTE)

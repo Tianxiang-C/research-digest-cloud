@@ -153,7 +153,7 @@ def test_editorial_preview_overrides_only_in_memory_and_never_sends(monkeypatch,
         settings = args[3]
         assert settings["dual_delivery"]["review_style"]
         assert settings["dual_delivery"]["daily_ai_enabled"]
-        assert kwargs["use_ai"]
+        assert kwargs["use_ai"] and kwargs.get("include_evidence_diagnostics") is True
         return "<p>preview</p>", "preview"
     monkeypatch.setattr(dual, "render_daily", render)
     monkeypatch.setattr("digest.mail.deliver", lambda *a, **k: pytest.fail("SMTP called"))
@@ -732,6 +732,7 @@ def test_render_daily_forwards_ephemeral_source_material_to_issue_review(monkeyp
     captured = {}
 
     def capture(sections, *args, **kwargs):
+        assert kwargs["include_evidence_diagnostics"] is True
         captured["analysis"] = sections[0][2]
         return "html", "markdown"
 
@@ -741,7 +742,7 @@ def test_render_daily_forwards_ephemeral_source_material_to_issue_review(monkeyp
         datetime(2026, 12, 8), {"dual_delivery": {"review_style": True}},
         {"daily_ai_enabled": True, "daily_ai_max_records": 1, "daily_ai_batch_size": 1},
         cfg={"settings": {"dual_delivery": {"review_style": True}}},
-        use_ai=True,
+        use_ai=True, include_evidence_diagnostics=True,
     )
     assert result == ("html", "markdown")
     assert captured["analysis"]["_source_material"] == transient
@@ -832,7 +833,9 @@ def test_cross_reference_audit_rejects_claim_not_supported_by_every_cited_paper(
         "eligible": 1, "supported": 0, "rejected": 1, "failed": 0}
 
 
-def test_cross_reference_audit_accepts_shared_result_with_evidence_from_each_source(monkeypatch):
+@pytest.mark.parametrize("unsupported_significance", [False, True])
+def test_cross_reference_audit_checks_shared_result_against_each_source(
+        monkeypatch, unsupported_significance):
     r1_quote = "Body image was negatively associated with depressive symptoms in adolescents."
     r2_quote = "Body image was negatively associated with depressive symptoms in university students."
     group = [
@@ -843,8 +846,10 @@ def test_cross_reference_audit_accepts_shared_result_with_evidence_from_each_sou
          "note": {"summary": "身体意象与抑郁症状呈负向关联。", "evidence_level": "摘要级"},
          "contexts": []},
     ]
+    claim = ("身体意象与抑郁症状呈显著负向关联" if unsupported_significance
+             else "身体意象与抑郁症状呈负向关联")
     result = {"paragraphs": [{"sentences": [
-        {"text": "两项研究均发现身体意象与抑郁症状呈负向关联。",
+        {"text": f"两项研究均发现{claim}。",
          "refs": ["R1", "R2"]},
         {"text": "第一项研究的样本为青少年。", "refs": ["R1"]},
         {"text": "第二项研究的样本为大学生。", "refs": ["R2"]},
@@ -855,8 +860,8 @@ def test_cross_reference_audit_accepts_shared_result_with_evidence_from_each_sou
         return kwargs["validate"](json.dumps({"sentences": [{
             "id": "S1", "status": "supported",
             "claims_by_ref": {
-                "R1": "身体意象与抑郁症状呈负向关联",
-                "R2": "身体意象与抑郁症状呈负向关联",
+                "R1": claim,
+                "R2": claim,
             },
             "evidence_by_ref": {"R1": [r1_quote], "R2": [r2_quote]},
         }]}, ensure_ascii=False))
@@ -865,6 +870,16 @@ def test_cross_reference_audit_accepts_shared_result_with_evidence_from_each_sou
     stats = {"attempts": 0, "errors": {}}
     checked = review._verify_synthesis_result(
         result, group, {}, stats, time.monotonic() + 60)
+    if unsupported_significance:
+        assert checked is None
+        assert stats["validation_rejections"] == {
+            "cross_reference_verification:claim_map_evidence": 1,
+        }
+        assert stats["evidence_rejections"] == {
+            "cross_reference_verification:unsupported_significance": 1,
+        }
+        return
+    assert "evidence_rejections" not in stats
     assert checked is not None
     assert len(checked["paragraphs"][0]["sentences"]) == 3
     assert checked["paragraphs"][0]["sentences"][0]["claims_by_ref"]["R1"] == "身体意象与抑郁症状呈负向关联"
@@ -1394,7 +1409,6 @@ def test_cross_reference_validation_gets_one_targeted_repair_before_splitting(mo
         return kwargs["validate"](json.dumps(accepted, ensure_ascii=False))
 
     monkeypatch.setattr(review, "generate", fake_generate)
-    monkeypatch.setattr(review, "audit_claim", lambda *_args, **_kwargs: ([], None))
     monkeypatch.setattr(review, "_audit_methods", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(review, "_verify_source_notes", lambda *_args, **_kwargs: None)
     cfg = {"settings": {"ai": {"cache_enabled": False},
@@ -1454,6 +1468,38 @@ def test_nonrepairable_rejection_takes_precedence(monkeypatch, repair_papers, ro
     assert not integrated and len(calls) == 1
     assert cfg["_review_diagnostics"]["repair_attempts"] == 0
     assert cfg["_review_diagnostics"]["validation_rejections"] == {f"synthesis:{code}": 1}
+
+
+@pytest.mark.parametrize("include_evidence_diagnostics", [True, False])
+def test_evidence_rejection_diagnostics_only_render_for_editorial_preview(
+        monkeypatch, repair_papers, caplog, include_evidence_diagnostics):
+    source_marker = "synthetic source marker"
+    rejected = "身体意象和睡眠紊乱导致抑郁症状，拒绝草稿标记。"
+    repair_papers[0]["paper"]["_ai_fulltext"] = source_marker
+    calls = []
+
+    def fake_generate(system, prompt, cfg, *, validate, **kwargs):
+        calls.append(system)
+        return validate(json.dumps({"paragraphs": [{"sentences": [{
+            "text": rejected, "refs": ["R1", "R2"],
+        }]}]}, ensure_ascii=False))
+
+    monkeypatch.setattr(review, "prepare", lambda _sections: (repair_papers, []))
+    monkeypatch.setattr(review, "generate", fake_generate)
+    cfg = {}
+    html, md = review.render_review(
+        [], datetime(2026, 1, 1), cfg, title_prefix="测试简报", use_ai=True,
+        include_evidence_diagnostics=include_evidence_diagnostics,
+    )
+    stats = cfg["_review_diagnostics"]
+    assert calls == [review.SYSTEM]
+    assert stats["repair_attempts"] == 0
+    assert stats["validation_rejections"] == {"synthesis:evidence_check": 1}
+    assert stats["evidence_rejections"] == {"synthesis:causal_wording": 1}
+    for output in (html, md):
+        assert ("证据拒绝原因：synthesis:causal_wording=1。" in output) is include_evidence_diagnostics
+        assert rejected not in output and source_marker not in output
+    assert rejected not in caplog.text and source_marker not in caplog.text
 
 
 @pytest.mark.parametrize("provider_failure", ["primary", "fallback", None])

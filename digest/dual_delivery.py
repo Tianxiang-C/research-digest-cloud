@@ -290,7 +290,8 @@ def _make_source_sections(chosen: dict[str, list[dict]], subs: list[dict],
 def render_daily(chosen: dict[str, list[dict]], subs: list[dict],
                  now: datetime, settings: dict, opts: dict,
                  *, cfg: dict | None = None, use_ai: bool = False,
-                 history_preview: bool = False) -> tuple[str, str]:
+                 history_preview: bool = False,
+                 include_evidence_diagnostics: bool = False) -> tuple[str, str]:
     sections = _make_source_sections(chosen, subs, subs, opts)
     if history_preview:
         for sub, _, _ in sections:
@@ -318,7 +319,8 @@ def render_daily(chosen: dict[str, list[dict]], subs: list[dict],
                     analysis["_source_material"] = result.get("_source_material") or {}
         return render_review(sections, now, cfg, title_prefix=(
             "历史已通知论文 AI 试读（不发送）" if history_preview else "个人学术简报"),
-            use_ai=use_ai, history_preview=history_preview)
+            use_ai=use_ai, history_preview=history_preview,
+            include_evidence_diagnostics=include_evidence_diagnostics)
     if use_ai and cfg is not None and opts.get("daily_ai_enabled", False):
         from .daily_ai import summarize_daily
         from .publication import publication_kind
@@ -492,7 +494,8 @@ def run_dual(cfg: dict, state: dict, now: datetime, subs: list[dict],
             html, md = render_daily(
                 selected, subs, now, settings, opts, cfg=cfg,
                 use_ai=mode != "preview-daily",
-                history_preview=history_preview)
+                history_preview=history_preview,
+                include_evidence_diagnostics=mode == "preview-editorial")
             if is_preview:
                 persist_report(mode, now, html, md, cfg, report_dir)
                 LOG.info("每日简报预览完成：%d 条，不发送邮件，不更改已通知状态", count)

@@ -460,21 +460,26 @@ def run_dual(cfg: dict, state: dict, now: datetime, subs: list[dict],
             cfg["settings"]["save_reports"] = True
     settings = cfg["settings"]
     opts = options(settings)
-    is_preview = mode in {"preview-daily", "preview-daily-ai", "preview-weekly", "preview-editorial"}
+    science = mode in {"auto", "daily-brief", "rehearse-daily"} and opts.get("daily_ai_enabled") is True
+    is_preview = mode in {"rehearse-daily", "preview-daily", "preview-daily-ai", "preview-weekly", "preview-editorial"}
     if not is_preview and ensure_activation(state, now):
         # Activation must survive a skipped scheduled run and must not mark
         # any paper as sent.
         save_state(state, state_path)
 
-    run_daily = mode in {"auto", "daily-brief", "preview-daily", "preview-daily-ai", "preview-editorial"}
+    run_daily = mode in {"rehearse-daily", "auto", "daily-brief", "preview-daily", "preview-daily-ai", "preview-editorial"}
     if run_daily and (is_preview or due(
             "daily", state, now, opts, manual=mode == "daily-brief")):
+        daily_state = state
+        if science:
+            from .science_daily import selection_view
+            daily_state = selection_view(state)
         if (settings.get("dual_delivery") or {}).get("review_style") is True:
             diagnostics = {}
-            selected = select_daily(state, subs, int(opts["daily_max_records"]), settings, diagnostics=diagnostics)
+            selected = select_daily(daily_state, subs, int(opts["daily_max_records"]), settings, diagnostics=diagnostics)
             cfg["_editorial_diagnostics"] = diagnostics
         else:
-            selected = select_daily(state, subs, int(opts["daily_max_records"]), settings)
+            selected = select_daily(daily_state, subs, int(opts["daily_max_records"]), settings)
         count = sum(len(records) for records in selected.values())
         history_preview = False
         # Count-only alerts must not prevent a real-paper history preview.
@@ -491,11 +496,17 @@ def run_dual(cfg: dict, state: dict, now: datetime, subs: list[dict],
                 LOG.info("AI 日报预览：无新记录，选取 %d 篇已通知论文演示（只读）",
                          count)
         if count:
-            html, md = render_daily(
-                selected, subs, now, settings, opts, cfg=cfg,
-                use_ai=mode != "preview-daily",
-                history_preview=history_preview,
-                include_evidence_diagnostics=mode == "preview-editorial")
+            if science:
+                from .science_daily import render
+                sections = _make_source_sections(selected, subs, subs, opts)
+                html, md = render(sections, now, cfg)
+                count = cfg["_science_stats"]["selected"]
+            else:
+                html, md = render_daily(
+                    selected, subs, now, settings, opts, cfg=cfg,
+                    use_ai=mode != "preview-daily",
+                    history_preview=history_preview,
+                    include_evidence_diagnostics=mode == "preview-editorial")
             if is_preview:
                 persist_report(mode, now, html, md, cfg, report_dir)
                 LOG.info("每日简报预览完成：%d 条，不发送邮件，不更改已通知状态", count)

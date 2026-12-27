@@ -333,3 +333,24 @@ def test_weekly_ai_reuses_openalex_runtime_for_budget_and_usage(monkeypatch):
     assert captured["runtime"] is runtime
     assert captured["http"] is http
     assert runtime["content_budget"]["attempted"] == 1
+
+
+def test_daily_rehearsal_no_mail_or_receipts(tmp_path,monkeypatch):
+    cfg,state,subs=setup(2)
+    cfg['settings']['dual_delivery']['daily_ai_enabled']=True
+    cfg['settings']['save_reports']=True
+    monkeypatch.delenv('DEEPSEEK_API_KEY',raising=False)
+    original=deepcopy(state)
+    dest=tmp_path/'state.json'
+    monkeypatch.setattr('digest.mail.deliver',lambda *a:pytest.fail('no mail'))
+    dual.run_dual(cfg,state,MONDAY,subs,dest,tmp_path,'rehearse-daily')
+    html=next(tmp_path.glob('*.html')).read_text()
+    assert '双语科学速递' in html and html.count('href=')==2
+    assert state==original and not dest.exists()
+    def fail(subject,body,plain):
+        assert body==html
+        raise RuntimeError('SMTP failure')
+    monkeypatch.setattr('digest.mail.deliver',fail)
+    with pytest.raises(RuntimeError,match='SMTP failure'):
+        dual.run_dual(cfg,state,MONDAY,subs,dest,tmp_path,'daily-brief')
+    assert all(not global_delivery_at(r) for r in state['papers'].values())

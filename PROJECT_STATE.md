@@ -2,6 +2,10 @@
 
 最后核对：2026-12-12（UTC+8）。本文件是当前状态的唯一权威入口；历史过程见 [docs/DEVELOPMENT_HISTORY.md](docs/DEVELOPMENT_HISTORY.md)。本文件只记录可公开的技术信息，不包含真实订阅、私人报告、缓存、运行日志或凭据。
 
+## 双语日报接入
+
+以 c5934ae 为开发基线。双轨 AI 日报采用 Flash 编译、Pro 审校及分栏。生产开关保持关闭，演练不代表已恢复投递。下方为接入前的历史基线。
+
 ## 1. 当前代码与运行基线
 
 - 公开源码仓库：`Tianxiang-C/research-digest-cloud`，默认分支 `main`。

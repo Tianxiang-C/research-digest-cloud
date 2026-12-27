@@ -302,7 +302,8 @@ AUDIT = (
 {"checks":{"label":"ok","headline_zh":"ok","lead":"ok","lead_zh":"ok","context":"ok","quotes":"ok","zh":"ok"}}。
 逐项判断，错误字段将ok替换为causality、direction、level、significance、term、number、scope、omission、language或unsupported。标题和导读单独可读、英中对应，不能过度解读中介效应。引文应能在给定背景下体现主要结果及关键限定。zh忠实翻译所选引文。focus列出本摘要应重点复核的风险类别，不代表已经发现错误。先逐一比对每条关系的对象、模型、层级、方向、时间、总体或亚组和显著性，再分别检查标题与导读。原文仅支持关联时，raised、lowered、进而降低等判causality。
 若导读主要结果在摘要中成立但选句未覆盖，quotes判omission。若同时呈现总体与分组结果，必须分清适用范围，混淆判scope。
-缺失比较基准、样本条件、指代对象时拒绝quotes。单独核对zh：唯一依据是draft.quotes，禁止借用摘要其他句子补充方法、时间和样本；逐句检查是否增加发现、漏掉否定或扩大结论。新增内容判unsupported，统计概念偷换判term。勿因某项缺失否决其他合格项。"""
+缺失比较基准、样本条件、指代对象时拒绝quotes。单独核对zh：唯一依据是draft.quotes，禁止借用摘要其他句子补充方法、时间和样本；逐句检查是否增加发现、漏掉否定或扩大结论。新增内容判unsupported，统计概念偷换判term。勿因某项缺失否决其他合格项。
+仅当引文合格且zh缺失或不合格时，可在顶层另返回repair_zh字符串，仅忠实翻译draft.quotes全部原句。先核对每个数字、限定、否定和方向，核对通过才另设checks.repair_zh为ok。保留原zh的真实核验结果，不能修正时省略修正字段。"""
 )
 CATEGORIES = {
     "digital": ("数字生活", "Digital life"),
@@ -712,14 +713,15 @@ def generate(data, save, send=None):
         if not draft:
             state["errors"][k] = "empty"
             continue
-        checks = ask(
+        audit = ask(
             k,
             "audit",
             AUDIT,
             dict(
                 abstract=r["abstract"], draft=draft, focus=review_focus(r["abstract"])
             ),
-        ).get("checks")
+        )
+        checks = audit.get("checks")
         if not isinstance(checks, dict):
             note(k, "audit", "checks", state["calls"][-1].get("failure", "missing"))
             state["errors"][k] = "audit_failed"
@@ -738,6 +740,19 @@ def generate(data, save, send=None):
                 )
         if c.get("quotes"):
             c["ids"] = a["ids"]
+            if not c.get("zh"):
+                if checks.get("repair_zh") == "ok":
+                    try:
+                        c["zh"] = field(
+                            "zh",
+                            audit.get("repair_zh"),
+                            {"abstract": " ".join(c["quotes"])},
+                        )
+                        note(k, "repair", "zh", "accepted")
+                    except ValueError as exc:
+                        note(k, "repair", "zh", reason(exc))
+                else:
+                    note(k, "repair", "zh", "unverified")
         elif c.pop("zh", None):
             note(k, "release", "zh", "no_excerpt")
         if not any(c.get(f) for f in ("lead", "lead_zh", "quotes")):

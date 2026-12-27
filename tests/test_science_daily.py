@@ -142,3 +142,94 @@ def test_large_message_preserves_plain_and_links():
     )
     assert stats["compact_html"] and len(html.encode()) < 95000 and "Brief" in html
     assert "x" * 100000 in plain and "https://doi.org/" in html
+
+
+@pytest.mark.parametrize(
+    "repair,status,accepted",
+    [
+        ("第一组得分较高，第二组较低。", "ok", True),
+        ("增加了999人。", "ok", False),
+        ("第一组得分较高。", "scope", False),
+    ],
+)
+def test_scoped_repair(config, monkeypatch, repair, status, accepted):
+    def send(prompt, obj, log):
+        result = fake(prompt, obj, log)
+        if prompt == ed.AUDIT:
+            result["checks"].update(zh="scope", repair_zh=status)
+            result["repair_zh"] = repair
+        return result
+
+    monkeypatch.setattr(ed, "request", send)
+    body, _ = daily.render([({}, [P], {})], NOW, config)
+    assert ("参考译文" in body) == accepted
+    assert "摘要原句" in body and "999" not in body
+    stats = config["_science_stats"]
+    assert stats["requests"] == 3 and stats["translation_checks"]["audit_scope"] == 1
+    assert stats["complete"] == int(accepted)
+
+
+def test_missing_translation_repaired_only_after_quote_approval():
+    def send(prompt, obj, log):
+        result = fake(prompt, obj, log)
+        if prompt == ed.SELECT:
+            result.pop("zh")
+        if prompt == ed.AUDIT:
+            result["checks"].update(repair_zh="ok", quotes=decision)
+            result["repair_zh"] = "第一组得分较高，第二组较低。"
+        return result
+
+    for decision in ("ok", "omission"):
+        card = ed.generate({"S1": P}, lambda _: None, send)["approved"]["S1"]
+        assert ("zh" in card) == (decision == "ok")
+
+
+def test_recover_exact_sources_limit_cache(config, monkeypatch):
+    from digest import abstract_recovery as ar
+    from types import SimpleNamespace
+
+    config["settings"]["abstract_enrichment"] = dict(
+        enabled=True, max_lookups_per_report=3
+    )
+    papers = {
+        str(i): dict(P, key=str(i), doi=f"10.1234/{i}", abstract="") for i in range(4)
+    }
+    original = deepcopy(papers)
+    calls = []
+
+    def get(self, url, **kw):
+        calls.append(url)
+        if "params" not in kw:
+            if url.endswith("2"):
+                raise TimeoutError
+            return SimpleNamespace(
+                status_code=200,
+                json=lambda: dict(
+                    message={"DOI": "10.1234/0", "abstract": P["abstract"]}
+                ),
+            )
+        return SimpleNamespace(
+            status_code=200,
+            json=lambda: dict(
+                resultList=dict(
+                    result=[dict(doi="10.1234/1", abstractText=P["abstract"])]
+                )
+            ),
+        )
+
+    monkeypatch.setattr(ar.requests.Session, "get", get)
+
+    def pubmed(dois, http):
+        assert dois == ["10.1234/2"]
+        return {dois[0]: dict(doi=dois[0], abstract=P["abstract"])}
+
+    monkeypatch.setattr(ar, "fetch_pubmed_metadata", pubmed)
+    ar.recover(papers, config["settings"], {})
+    assert [p.get("abstract_source") for p in papers.values()] == [*ar.PROVIDERS, None]
+    assert len(calls) == 5
+    ar.recover(dict(list(original.items())[:3]), config["settings"], {})
+    assert len(calls) == 5
+    stats = {}
+    config["settings"]["abstract_enrichment"]["enabled"] = False
+    ar.recover(original, config["settings"], stats)
+    assert not stats and not any(p["abstract"] for p in original.values())

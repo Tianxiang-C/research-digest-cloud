@@ -66,3 +66,5 @@ npm test
 双轨模式下开启 daily_ai_enabled 后，auto 和 daily-brief 的日报使用 DeepSeek Flash 编译、Pro 逐项审校和分栏。每批最多 15 篇，每篇至多两次请求，每批至多一次分栏。缺摘要、缺密钥或服务故障时保留书目及可用链接。补齐比较句后不复用失配译文。缓存仅保存通过校验且已分栏的完整稿，按摘要、标题、链接、模型及提示版本区分。
 
 邮件使用静态 HTML 和纯文本。内部 rehearse-daily 模式仅生成文件，调用方应使用隔离的数据副本和临时缓存，不提供发信凭据。此模式不会扫描、投递或登记回执。
+
+双轨 AI 日报在生成前按 abstract_enrichment 设置对缺失摘要的合格论文补查。max_lookups_per_report 限制候选论文数，非 HTTP 次数。按 DOI 精确匹配 Crossref、Europe PMC 和批量 PubMed。启用缓存时仅缓存成功结果，查不到仍保留书目。Pro 在同一次审校中可以单独修复译文，必须通过引文、修订标记和本地检查。进程内 _science_stats 提供来源计数及匿名编号的译文处理原因，不记录候选正文。

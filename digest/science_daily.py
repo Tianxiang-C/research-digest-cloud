@@ -107,6 +107,15 @@ def edit(papers, cfg, stats):
     for start in range(0, len(pending), 15):
         batch = {k: pending[k] for k in list(pending)[start : start + 15]}
         state = ed.generate(batch, lambda _: None, send)
+        counts = stats.setdefault("translation_checks", {})
+        for k, events in state["history"].items():
+            for event in events:
+                if event["field"] == "zh":
+                    code = event["stage"] + "_" + event["reason"]
+                    counts[code] = counts.get(code, 0) + 1
+                    stats.setdefault("translation_events", {}).setdefault(k, []).append(
+                        code
+                    )
         for group in state["sections"]:
             category = next(
                 (x for x, v in ed.CATEGORIES.items() if v[0] == group["topic_zh"]),
@@ -144,6 +153,14 @@ def render(sections, now, cfg):
         events=len(papers) - len(works),
         abstracts=sum(bool((p.get("abstract") or "").strip()) for p in works),
         links=sum(bool(ed._link(p)) for p in papers.values()),
+    )
+    from .abstract_recovery import recover
+
+    recover(papers, cfg["settings"], stats)
+    stats["available_after"] = sum(
+        bool((p.get("abstract") or "").strip())
+        for p in papers.values()
+        if p.get("record_type") != "citation_growth"
     )
     edited = edit(papers, cfg, stats)
     stats["complete"] = sum(

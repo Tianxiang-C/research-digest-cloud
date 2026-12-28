@@ -291,3 +291,45 @@ def test_english_missing_terms_not_auto_approved():
     state = ed.generate({"S1": P}, lambda _: None, provider, english_first=True)
     assert state["approved"]["S1"]["quotes"] and "terms" not in state["approved"]["S1"]
     assert not state["complete"]
+
+
+def test_chinese_keywords_require_source_and_independent_audit(config, monkeypatch):
+    config["settings"]["_catalog"] = dict(journals=[], terms=[])
+    paper = dict(
+        P, abstract="Chinese adolescents took part. The first group scored higher."
+    )
+
+    def provider(prompt, obj, log):
+        if prompt == ed.EN_SELECT:
+            return dict(
+                label="Group differences",
+                lead="The first group scored higher.",
+                ids=[2],
+                terms=[dict(en="first group", zh="第一组")],
+                keywords=[
+                    dict(group="sample", id=1, zh="中国青少年"),
+                    dict(group="sample", id=1, zh="男性"),
+                    dict(group="sample", id=1, zh="999人"),
+                    dict(group="finding", id=2, zh="第一组得分更高"),
+                ],
+            )
+        if prompt == ed.EN_AUDIT:
+            assert len(obj["draft"]["keywords"]) == 3
+            assert (
+                obj["draft"]["keywords"][0]["evidence"]
+                == "Chinese adolescents took part."
+            )
+            checks = dict.fromkeys(obj["draft"], "ok")
+            return dict(
+                checks=dict(checks, terms=["ok"], keywords=["ok", "scope", "ok"])
+            )
+        return dict(categories={"S1": "learning"})
+
+    monkeypatch.setattr(ed, "request", provider)
+    result = daily.render([({}, [paper], {})], NOW, config)
+    for body in result:
+        assert "样本 · 中国青少年" in body and "发现 · 第一组得分更高" in body
+        assert "男性" not in body and "999人" not in body
+    assert config["_science_stats"]["requests"] == 3
+    assert daily.render([({}, [paper], {})], NOW, config) == result
+    assert config["_science_stats"]["hits"] == 1

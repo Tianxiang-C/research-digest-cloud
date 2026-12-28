@@ -68,3 +68,9 @@ npm test
 邮件使用静态 HTML 和纯文本。内部 rehearse-daily 模式仅生成文件，调用方应使用隔离的数据副本和临时缓存，不提供发信凭据。此模式不会扫描、投递或登记回执。
 
 双轨 AI 日报在生成前按 abstract_enrichment 设置对缺失摘要的合格论文补查。max_lookups_per_report 限制候选论文数，非 HTTP 次数。按 DOI 精确匹配 Crossref、Europe PMC 和批量 PubMed。启用缓存时仅缓存成功结果，查不到仍保留书目。Pro 在同一次审校中可以单独修复译文，必须通过引文、修订标记和本地检查。进程内 _science_stats 提供来源计数及匿名编号的译文处理原因，不记录候选正文。
+
+### 可选私人期刊目录
+
+在私人订阅配置旁放置 journal-catalog.json，target 指向已启用的期刊订阅，journals 各项含 name、issn、aliases（含主刊号）、tier（1–5）及可选 europe。terms 为主题短语，secondary_prefixes 为补充来源 DOI 前缀。未提供目录时沿用原流程。禁止将实际目录放入公开源码。
+
+补充查询覆盖近 14 天的电子发表日期，分批核对 ISSN、DOI 和完整日期。第一类专业刊、第三类方法刊及第四类独立兴趣刊按刊发现，其他类别按主题过滤。双轨日报在分配名额前合并 DOI，优先保留合格期刊文章并兼顾来源多样性。刊物优先级仅代表阅读偏好。增量查询失败不影响已有来源，后续扫描在滚动窗口内补查。

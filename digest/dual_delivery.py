@@ -100,9 +100,12 @@ def select_daily(state: dict, subs: list[dict], cap: int,
     queues = {s["id"]: balanced_pending(pending(state, s["id"])) for s in subs}
     from .editorial_priority import rank_queues
     review = ((settings or {}).get("dual_delivery") or {}).get("review_style") is True
+    spec = (settings or {}).get("_catalog")
+    total_cap = cap
+    split = review or bool(spec)
     events = {sid: [r for r in q if r["paper"].get("record_type") == "citation_growth"]
-              for sid, q in queues.items()} if review else {}
-    if review:
+              for sid, q in queues.items()} if split else {}
+    if split:
         queues = {sid: [r for r in q if r["paper"].get("record_type") != "citation_growth"]
                   for sid, q in queues.items()}
     queues = rank_queues(queues, settings or {}, subs, preserve_backlog=True,
@@ -128,14 +131,22 @@ def select_daily(state: dict, subs: list[dict], cap: int,
             if not advanced:
                 break
 
-    if review:
+    if split:
         cap = min(cap, int(options(settings or {})["review_daily_max_papers"]))
-    allocate(queues, cap)
+    if spec:
+        from .catalog import choose
+        for sid, record in choose(queues, spec, cap):
+            chosen[sid].append(record)
+            seen.add(record["paper"]["key"])
+    else:
+        allocate(queues, cap)
     if diagnostics is not None and review:
         diagnostics["selected_papers"] = len(seen)
         diagnostics["paper_cap"] = cap
     if review:
         allocate(events, int(options(settings or {})["citation_growth_max_records"]))
+    elif spec:
+        allocate(events, min(total_cap - len(seen), int(options(settings)["citation_growth_max_records"])))
     return chosen
 
 

@@ -100,6 +100,17 @@ def _scan_complete(cfg: dict, state: dict, now: datetime, state_path: Path) -> i
                 {**sub, "query": ""}, cfg["settings"], state, now, http)
         elif sub.get("mode") in {"journal", "both"}:
             papers = query_journal(sub, cfg["settings"], now.date(), http)
+            spec = cfg["settings"].get("_catalog")
+            if spec and sub["id"] == spec["target"]:
+                from .catalog import online
+                extra = online(spec, now.date(), http)
+                by_key = {p["key"]: p for p in papers}
+                for item in extra:
+                    current = by_key.setdefault(item["key"], item)
+                    if not current.get("abstract") and item.get("abstract"):
+                        current.update(abstract=item["abstract"], abstract_source=item["abstract_source"])
+                    current.setdefault("first_online_date", item["first_online_date"])
+                papers = list(by_key.values())
         else:
             papers = query_openalex(sub, cfg["settings"], now.date(), http)
         added = add_papers(state, sub["id"], papers, now)

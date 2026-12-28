@@ -286,6 +286,8 @@ def load_config(path: Path = CONFIG) -> dict:
             not 0 <= int(at[:2]) <= 23 or not 0 <= int(at[3:]) <= 59):
         raise ValueError("email_delivery.time 应为 HH:MM")
     ZoneInfo(settings.get("timezone", "Asia/Shanghai"))
+    from .catalog import attach
+    attach(cfg, path.with_name("journal-catalog.json"))
     return cfg
 
 

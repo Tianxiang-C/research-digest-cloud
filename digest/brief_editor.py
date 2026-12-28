@@ -178,7 +178,7 @@ def _link(p):
 
 
 def request(prompt, obj, log):
-    model = "deepseek-flash" if prompt == SELECT else "deepseek-v4-pro"
+    model = "deepseek-flash" if prompt in (SELECT, EN_SELECT) else "deepseek-v4-pro"
     log.update(model=model, utc=datetime.now(timezone.utc).isoformat())
     body = dict(
         model=model,
@@ -305,7 +305,56 @@ AUDIT = (
 缺失比较基准、样本条件、指代对象时拒绝quotes。单独核对zh：唯一依据是draft.quotes，禁止借用摘要其他句子补充方法、时间和样本；逐句检查是否增加发现、漏掉否定或扩大结论。新增内容判unsupported，统计概念偷换判term。勿因某项缺失否决其他合格项。
 仅当引文合格且zh缺失或不合格时，可在顶层另返回repair_zh字符串，仅忠实翻译draft.quotes全部原句。先核对每个数字、限定、否定和方向，核对通过才另设checks.repair_zh为ok。保留原zh的真实核验结果，不能修正时省略修正字段。"""
 )
+EN_FIELDS = ("label", "lead", "quotes", "terms")
+EN_SELECT = (
+    SAFE
+    + ACADEMIC
+    + """
+Write an English science magazine brief based only on the numbered abstract. Return
+{"label":"short specific English headline","lead":"two or three concise sentences in English","ids":[2,3],"terms":[{"en":"exact technical phrase","zh":"中文术语"}]}.
+Open with the finding. Name the population and design or comparator. Preserve uncertainty, timing and subgroup limits. Do not invent mechanisms. Avoid decorative numbers. For reviews distinguish synthesis from experiments. Pick one or two complete original result sentences by ID, including antecedents when needed. Select two to four distinct technical concepts verbatim from the abstract. Translate only those terms into standard simplified Chinese. No sentences in the glossary."""
+)
+EN_AUDIT = (
+    SAFE
+    + ACADEMIC
+    + """
+Independently check draft against abstract. Return only
+{"checks":{"label":"ok","lead":"ok","quotes":"ok","terms":["ok","ok"]}}.
+For each unsupported field replace ok with causality, direction, level, significance, term, number, scope, omission, language or unsupported. Check each term separately in input order for exact technical meaning and idiomatic Chinese. Never approve a misleading headline. Check population, comparison, temporal order, effect direction, uncertainty and limitations. Quotes must support the main finding and be understandable with the lead. Judge fields independently."""
+)
+
+
+def glossary(value, p):
+    if not isinstance(value, list) or not 1 <= len(value) <= 4:
+        raise ValueError("count")
+    terms = []
+    for pair in value:
+        if not isinstance(pair, dict):
+            raise ValueError("type")
+        en, zh = pair.get("en"), pair.get("zh")
+        if (
+            not isinstance(en, str)
+            or not isinstance(zh, str)
+            or not 1 <= len(en) <= 100
+            or len(zh) > 55
+            or not re.search("[一-鿿]", zh)
+            or re.search(r"[\r\n<>。！？]", en + zh)
+        ):
+            raise ValueError("language")
+        english(en)
+        if privacy_reason(zh) or not re.search(
+            r"(?<!\w)" + re.escape(en) + r"(?!\w)", p["abstract"], re.I
+        ):
+            raise ValueError("term")
+        check_scope(p["abstract"], zh)
+        if any(x["en"].casefold() == en.casefold() for x in terms):
+            raise ValueError("ambiguous")
+        terms.append(dict(en=en, zh=zh))
+    return terms
+
+
 CATEGORIES = {
+    "eating": ("饮食与身体意象", "Eating & body image"),
     "digital": ("数字生活", "Digital life"),
     "family": ("家庭与成长", "Growing up"),
     "learning": ("学习与自我调节", "Learning & self-regulation"),
@@ -316,7 +365,7 @@ CATEGORIES = {
 PLAN = (
     SAFE
     + """仅分配栏目。categories必须是以原始论文编号为键、英文代码字符串为值的对象。按主要研究问题与读者兴趣选择一个代码，每篇一次。禁止按共同统计方法或设计聚类。
-digital 数字生活与媒体，family 家庭教养与成长，learning 学习、教育与自我调节，health 身体健康与日常生活，wellbeing 环境与心理健康。
+eating 饮食行为、进食障碍与身体意象，digital 数字生活与媒体，family 家庭教养与成长，learning 学习、教育与自我调节，health 身体健康与日常生活，wellbeing 环境与心理健康。
 methods 仅限提出或比较研究方法本身的论文。跨主题以核心问题为准，确实不合适用other。仅返回 {"categories":{"S1":"digital","S2":"learning"}}。"""
 )
 REASONS = set(
@@ -601,7 +650,8 @@ def review_focus(source):
     return [key for key, pattern in cues.items() if re.search(pattern, source, re.I)]
 
 
-def generate(data, save, send=None):
+def generate(data, save, send=None, *, english_first=False):
+    fields = EN_FIELDS if english_first else FIELDS
     import http.client
 
     send = send or request
@@ -652,7 +702,12 @@ def generate(data, save, send=None):
 
     for k, r in data.items():
         lines = split_sentences(r["abstract"])
-        a = ask(k, "select", SELECT, dict(sentences=dict(enumerate(lines, 1))))
+        a = ask(
+            k,
+            "select",
+            EN_SELECT if english_first else SELECT,
+            dict(sentences=dict(enumerate(lines, 1))),
+        )
         if not a:
             note(k, "draft", "response", state["calls"][-1].get("failure", "empty"))
             state["errors"][k] = "draft_failed"
@@ -677,9 +732,21 @@ def generate(data, save, send=None):
                 a = dict(a, ids=sorted(chosen))
                 expanded = True
                 note(k, "draft", "quotes", "context_restored")
-        for f in FIELDS:
+        for f in fields:
             try:
-                if f == "quotes":
+                if f == "terms":
+                    raw = a.get("terms")
+                    if not isinstance(raw, list):
+                        raise ValueError("type")
+                    kept = []
+                    for term in raw[:4]:
+                        try:
+                            kept = glossary(kept + [term], r)
+                        except ValueError as exc:
+                            note(k, "draft", "terms", reason(exc))
+                    if kept:
+                        draft[f] = kept
+                elif f == "quotes":
                     q = excerpt(r, a.get("ids"))
                     if (
                         len(a["ids"]) > 4
@@ -716,7 +783,7 @@ def generate(data, save, send=None):
         audit = ask(
             k,
             "audit",
-            AUDIT,
+            EN_AUDIT if english_first else AUDIT,
             dict(
                 abstract=r["abstract"], draft=draft, focus=review_focus(r["abstract"])
             ),
@@ -729,7 +796,14 @@ def generate(data, save, send=None):
         c = dict(ids=[])
         for f in draft:
             code = checks.get(f)
-            if code == "ok":
+            if f == "terms":
+                if isinstance(code, list) and len(code) == len(draft[f]):
+                    kept = [t for t, verdict in zip(draft[f], code) if verdict == "ok"]
+                    if kept:
+                        c[f] = kept
+                if len(c.get(f, [])) != len(draft[f]):
+                    note(k, "audit", f, "term")
+            elif code == "ok":
                 c[f] = draft[f]
             else:
                 note(
@@ -740,7 +814,7 @@ def generate(data, save, send=None):
                 )
         if c.get("quotes"):
             c["ids"] = a["ids"]
-            if not c.get("zh"):
+            if not english_first and not c.get("zh"):
                 if checks.get("repair_zh") == "ok":
                     try:
                         c["zh"] = field(
@@ -758,7 +832,7 @@ def generate(data, save, send=None):
         if not any(c.get(f) for f in ("lead", "lead_zh", "quotes")):
             state["errors"][k] = "no_content"
             continue
-        if all(c.get(f) for f in FIELDS):
+        if all(c.get(f) for f in fields):
             state["complete"].append(k)
         cards[k] = c
         state["accepted"].append(k)

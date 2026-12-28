@@ -233,3 +233,61 @@ def test_recover_exact_sources_limit_cache(config, monkeypatch):
     config["settings"]["abstract_enrichment"]["enabled"] = False
     ar.recover(original, config["settings"], stats)
     assert not stats and not any(p["abstract"] for p in original.values())
+
+
+def test_english_catalog_cap_evidence_and_cache(config, monkeypatch):
+    config["settings"]["_catalog"] = dict(journals=[], terms=[])
+
+    def provider(prompt, obj, log):
+        if prompt == ed.EN_SELECT:
+            return dict(
+                label="Group differences",
+                lead="Scores differed.",
+                ids=[1, 3],
+                terms=[
+                    dict(en="first group", zh="第一组"),
+                    dict(en="second group", zh="错误"),
+                    dict(en="absent", zh="幻觉"),
+                ],
+            )
+        if prompt == ed.EN_AUDIT:
+            assert obj["draft"]["quotes"] == [P["abstract"]]
+            assert len(obj["draft"]["terms"]) == 2
+            return dict(
+                checks=dict(label="ok", lead="ok", quotes="ok", terms=["ok", "term"])
+            )
+        assert prompt == ed.PLAN
+        return dict(categories=dict.fromkeys(obj, "learning"))
+
+    monkeypatch.setattr(ed, "request", provider)
+    rows = [dict(P, key=str(i), doi=f"10.1234/{i}") for i in range(15)]
+    result = daily.render([({}, rows, {})], NOW, config)
+    for body in result:
+        assert body.count("Original excerpt") == 6 and body.count("Key terms ·") == 6
+        assert "第一组" in body and "错误" not in body and "幻觉" not in body
+    assert result[0].count("href=") == 15
+    assert config["_science_stats"]["requests"] == 13
+    assert daily.render([({}, rows, {})], NOW, config) == result
+    assert (
+        config["_science_stats"]["hits"] == 6
+        and config["_science_stats"]["requests"] == 0
+    )
+    assert daily.fingerprint(P, True) != daily.fingerprint(P)
+
+
+def test_english_missing_terms_not_auto_approved():
+    def provider(prompt, obj, log):
+        if prompt == ed.EN_SELECT:
+            return dict(
+                label="Comparison",
+                lead="Scores differed.",
+                ids=[2, 3],
+                terms=[dict(en="first group", zh="第一组")],
+            )
+        if prompt == ed.EN_AUDIT:
+            return dict(checks=dict(label="ok", lead="ok", quotes="ok", terms="ok"))
+        return {}
+
+    state = ed.generate({"S1": P}, lambda _: None, provider, english_first=True)
+    assert state["approved"]["S1"]["quotes"] and "terms" not in state["approved"]["S1"]
+    assert not state["complete"]

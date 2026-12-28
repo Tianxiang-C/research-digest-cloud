@@ -306,13 +306,20 @@ AUDIT = (
 仅当引文合格且zh缺失或不合格时，可在顶层另返回repair_zh字符串，仅忠实翻译draft.quotes全部原句。先核对每个数字、限定、否定和方向，核对通过才另设checks.repair_zh为ok。保留原zh的真实核验结果，不能修正时省略修正字段。"""
 )
 EN_FIELDS = ("label", "lead", "quotes", "terms")
+KEYWORD_GROUPS = {
+    "sample": "样本",
+    "method": "方法",
+    "variables": "变量",
+    "finding": "发现",
+}
 EN_SELECT = (
     SAFE
     + ACADEMIC
     + """
 Write an English science magazine brief based only on the numbered abstract. Return
 {"label":"short specific English headline","lead":"two or three concise sentences in English","ids":[2,3],"terms":[{"en":"exact technical phrase","zh":"中文术语"}]}.
-Open with the finding. Name the population and design or comparator. Preserve uncertainty, timing and subgroup limits. Do not invent mechanisms. Avoid decorative numbers. For reviews distinguish synthesis from experiments. Pick one or two complete original result sentences by ID, including antecedents when needed. Select two to four distinct technical concepts verbatim from the abstract. Translate only those terms into standard simplified Chinese. No sentences in the glossary."""
+Open with the finding. Name the population and design or comparator. Preserve uncertainty, timing and subgroup limits. Do not invent mechanisms. Avoid decorative numbers. For reviews distinguish synthesis from experiments. Pick one or two complete original result sentences by ID, including antecedents when needed. Select two to four distinct technical concepts verbatim from the abstract. Translate only those terms into standard simplified Chinese. No sentences in the glossary.
+Also return "keywords": [{"group":"sample","id":1,"zh":"简短中文关键词"}]. Aim for 4–8 short tags across sample, method, variables and finding. Include country or region, sex or gender, age or other sample characteristics only when the numbered sentence explicitly reports them. Never infer nationality from affiliation. Cite the source sentence ID for each tag. For finding tags preserve direction, scope, design and uncertainty. Skip unsupported groups."""
 )
 EN_AUDIT = (
     SAFE
@@ -320,8 +327,32 @@ EN_AUDIT = (
     + """
 Independently check draft against abstract. Return only
 {"checks":{"label":"ok","lead":"ok","quotes":"ok","terms":["ok","ok"]}}.
-For each unsupported field replace ok with causality, direction, level, significance, term, number, scope, omission, language or unsupported. Check each term separately in input order for exact technical meaning and idiomatic Chinese. Never approve a misleading headline. Check population, comparison, temporal order, effect direction, uncertainty and limitations. Quotes must support the main finding and be understandable with the lead. Judge fields independently."""
+For each unsupported field replace ok with causality, direction, level, significance, term, number, scope, omission, language or unsupported. Check each term separately in input order for exact technical meaning and idiomatic Chinese. Never approve a misleading headline. Check population, comparison, temporal order, effect direction, uncertainty and limitations. Quotes must support the main finding and be understandable with the lead. Judge fields independently. If draft.keywords is present, return checks.keywords as a list of independent verdicts in input order. Compare each tag to its evidence sentence and the full abstract. Reject invented country, gender, design, constructs or findings. Retain important qualifiers for association, direction, subgroup and statistical significance."""
 )
+
+
+def keyword(value, lines, source):
+    if not isinstance(value, dict):
+        raise ValueError("type")
+    group, idx, zh = (value.get(k) for k in ("group", "id", "zh"))
+    if not isinstance(group, str) or group not in KEYWORD_GROUPS:
+        raise ValueError("type")
+    if type(idx) is not int or not 1 <= idx <= len(lines):
+        raise ValueError("index")
+    if (
+        not isinstance(zh, str)
+        or not re.search("[一-鿿]", zh)
+        or not 2 <= len(zh) <= 35
+    ):
+        raise ValueError("language")
+    if zh.strip() != zh or re.search(r"[\r\n。！？]", zh) or privacy_reason(zh):
+        raise ValueError("privacy")
+    evidence = lines[idx - 1]
+    check_scope(evidence, zh)
+    semantic_check(source, zh)
+    if numbers(zh) - numbers(evidence):
+        raise ValueError("number")
+    return dict(group=group, id=idx, zh=zh)
 
 
 def glossary(value, p):
@@ -777,6 +808,20 @@ def generate(data, save, send=None, *, english_first=False):
                     draft[f] = field(f, value, basis)
             except ValueError as e:
                 note(k, "draft", f, reason(e))
+        if english_first and isinstance(a.get("keywords"), list):
+            tags = []
+            seen_tags = set()
+            for raw in a["keywords"][:8]:
+                try:
+                    tag = keyword(raw, lines, r["abstract"])
+                except ValueError as exc:
+                    note(k, "draft", "keywords", reason(exc))
+                    continue
+                if tag["zh"] not in seen_tags:
+                    seen_tags.add(tag["zh"])
+                    tags.append(dict(tag, evidence=lines[tag["id"] - 1]))
+            if tags:
+                draft["keywords"] = tags
         if not draft:
             state["errors"][k] = "empty"
             continue
@@ -796,11 +841,18 @@ def generate(data, save, send=None, *, english_first=False):
         c = dict(ids=[])
         for f in draft:
             code = checks.get(f)
-            if f == "terms":
+            if f in ("terms", "keywords"):
                 if isinstance(code, list) and len(code) == len(draft[f]):
                     kept = [t for t, verdict in zip(draft[f], code) if verdict == "ok"]
                     if kept:
-                        c[f] = kept
+                        c[f] = [
+                            {
+                                key: value
+                                for key, value in item.items()
+                                if key != "evidence"
+                            }
+                            for item in kept
+                        ]
                 if len(c.get(f, [])) != len(draft[f]):
                     note(k, "audit", f, "term")
             elif code == "ok":

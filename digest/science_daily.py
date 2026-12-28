@@ -61,6 +61,13 @@ def validate(p, raw, english_first=False):
             basis = {"abstract": " ".join(card["quotes"])} if f == "zh" else p
             if ed.field(f, card[f], basis) != card[f]:
                 raise ValueError("changed")
+    if english_first and "keywords" in card:
+        tags = card["keywords"]
+        lines = ed.split_sentences(p["abstract"])
+        if not isinstance(tags, list) or not 1 <= len(tags) <= 8:
+            raise ValueError("keywords")
+        if any(ed.keyword(tag, lines, p["abstract"]) != tag for tag in tags):
+            raise ValueError("keywords")
     return value
 
 
@@ -289,6 +296,10 @@ def format_email(papers, edited, now, stats):
                 c.get("lead_zh"),
                 c.get("context"),
             ]
+            for group, name in ed.KEYWORD_GROUPS.items():
+                tags = [t["zh"] for t in c.get("keywords", []) if t["group"] == group]
+                if tags:
+                    lines.append(f"{name} · " + " / ".join(tags))
             if c.get("terms"):
                 lines.append(
                     "Key terms · "

@@ -31,13 +31,13 @@ def selection_view(state):
     )
 
 
-def fingerprint(p):
+def fingerprint(p, english_first=False):
     parts = [
         "science-v1",
         "deepseek-flash",
         "deepseek-v4-pro",
-        ed.SELECT,
-        ed.AUDIT,
+        ed.EN_SELECT if english_first else ed.SELECT,
+        ed.EN_AUDIT if english_first else ed.AUDIT,
         ed.PLAN,
         ed._link(p),
         p.get("title"),
@@ -46,15 +46,18 @@ def fingerprint(p):
     return hashlib.sha256(json.dumps(parts, ensure_ascii=False).encode()).hexdigest()
 
 
-def validate(p, raw):
+def validate(p, raw, english_first=False):
     value = json.loads(raw)
     card = value["card"]
     if value["category"] not in ed.CATEGORIES:
         raise ValueError("category")
     if card["quotes"] != ed.excerpt(p, card["ids"]):
         raise ValueError("quote")
-    for f in ed.FIELDS:
-        if f != "quotes":
+    for f in (ed.EN_FIELDS if english_first else ed.FIELDS):
+        if f == "terms":
+            if ed.glossary(card[f], p) != card[f]:
+                raise ValueError("terms")
+        elif f != "quotes":
             basis = {"abstract": " ".join(card["quotes"])} if f == "zh" else p
             if ed.field(f, card[f], basis) != card[f]:
                 raise ValueError("changed")
@@ -63,11 +66,29 @@ def validate(p, raw):
 
 def edit(papers, cfg, stats):
     settings = cfg["settings"]
+    en = bool(settings.get("_catalog"))
     cache = (settings.get("ai") or {}).get("cache_enabled") is True
     budget = min(30, int(settings["dual_delivery"].get("daily_ai_max_records", 30)))
     done = {}
     pending = {}
-    for k, p in papers.items():
+    items = papers.items()
+    if en:
+        from .catalog import choose
+
+        budget = min(6, budget)
+        ranked = choose(
+            {
+                "pool": [
+                    dict(paper=p, key=k) for k, p in items if not p.get("record_type")
+                ]
+            },
+            settings["_catalog"],
+            len(papers),
+        )
+        items = [(r["key"], r["paper"]) for _, r in ranked]
+    for k, p in items:
+        if en and len(done) + len(pending) >= budget:
+            break
         if (
             p.get("record_type") == "citation_growth"
             or not ed._link(p)
@@ -87,7 +108,9 @@ def edit(papers, cfg, stats):
         ):
             continue
         if cache:
-            hit = checkpoint.read_batch(fingerprint(p), lambda raw: validate(p, raw))
+            hit = checkpoint.read_batch(
+                fingerprint(p, en), lambda raw: validate(p, raw, en)
+            )
             if hit:
                 done[k] = hit
                 stats["hits"] += 1
@@ -106,7 +129,27 @@ def edit(papers, cfg, stats):
 
     for start in range(0, len(pending), 15):
         batch = {k: pending[k] for k in list(pending)[start : start + 15]}
-        state = ed.generate(batch, lambda _: None, send)
+        state = ed.generate(batch, lambda _: None, send, english_first=en)
+        if en:
+            stats.setdefault("calls", []).extend(
+                {
+                    k: v
+                    for k, v in call.items()
+                    if k
+                    in (
+                        "key",
+                        "stage",
+                        "model",
+                        "returned_model",
+                        "utc",
+                        "usage",
+                        "status",
+                        "failure",
+                    )
+                }
+                for call in state["calls"]
+            )
+            stats.setdefault("checks", {}).update(state["history"])
         counts = stats.setdefault("translation_checks", {})
         for k, events in state["history"].items():
             for event in events:
@@ -127,7 +170,8 @@ def edit(papers, cfg, stats):
                 if cache and k in state["complete"] and category != "other":
                     try:
                         checkpoint.write_batch(
-                            fingerprint(batch[k]), validate(batch[k], json.dumps(item))
+                            fingerprint(batch[k], en),
+                            validate(batch[k], json.dumps(item), en),
                         )
                     except (OSError, TypeError, KeyError, ValueError):
                         stats["cache_errors"] += 1
@@ -162,9 +206,11 @@ def render(sections, now, cfg):
         for p in papers.values()
         if p.get("record_type") != "citation_growth"
     )
+    stats["english_first"] = bool(cfg["settings"].get("_catalog"))
+    fields = ed.EN_FIELDS if stats["english_first"] else ed.FIELDS
     edited = edit(papers, cfg, stats)
     stats["complete"] = sum(
-        all(item["card"].get(f) for f in ed.FIELDS) for item in edited.values()
+        all(item["card"].get(f) for f in fields) for item in edited.values()
     )
     stats["edited"] = len(edited)
     return format_email(papers, edited, now, stats)
@@ -177,12 +223,21 @@ def format_email(papers, edited, now, stats):
         "index": ("更多文献", "Further reading"),
         "events": ("引用动态", "Citation updates"),
     }
+    english = stats.get("english_first")
     header = f"双语科学速递 · {now:%Y-%m-%d}"
     plain = [header, "导读根据公开摘要编写。[…] 表示省略。"]
+    if english:
+        header = f"Research Digest · {now:%d %b %Y}"
+        plain = [
+            header,
+            "Abstract-based briefs · Key terms in Chinese · […] indicates a gap.",
+        ]
     html = [
         '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0"><div style="margin:auto;max-width:650px;padding:16px;font:16px/1.65 Arial,sans-serif;color:#18393c;overflow-wrap:anywhere;word-break:break-word">',
         f'<h1 style="font-size:23px">{header}</h1><p>{plain[1]}</p>',
     ]
+    if english:
+        html[0] = html[0].replace('lang="zh-CN"', 'lang="en"')
     for cat, (zh, en) in groups.items():
         keys = [
             k
@@ -199,6 +254,8 @@ def format_email(papers, edited, now, stats):
         ]
         if not keys:
             continue
+        if english:
+            zh, en = en, zh
         html.append(
             f'<h2 style="border-top:2px solid #116457;padding-top:10px;font-size:19px;color:#116457">{escape(zh)} · {escape(en)}</h2>'
         )
@@ -232,13 +289,26 @@ def format_email(papers, edited, now, stats):
                 c.get("lead_zh"),
                 c.get("context"),
             ]
+            if c.get("terms"):
+                lines.append(
+                    "Key terms · "
+                    + "   /   ".join(t["en"] + " — " + t["zh"] for t in c["terms"])
+                )
             if c.get("quotes"):
-                lines += ["摘要原句 · " + " […] ".join(c["quotes"])]
+                lines += [
+                    ("Original excerpt · " if english else "摘要原句 · ")
+                    + " […] ".join(c["quotes"])
+                ]
                 if c.get("zh"):
                     lines.append("参考译文 · " + c["zh"])
             for line in filter(None, lines):
                 plain.append(line)
-                html.append('<p style="margin:7px 0">' + escape(line) + "</p>")
+                style = "margin:7px 0"
+                if line.startswith("Key terms · "):
+                    style += ";background:#e6f1eb;padding:10px;font-size:14px"
+                if line.startswith("Original excerpt · "):
+                    style += ";border-left:3px solid #b68953;padding-left:12px;font:16px/1.55 Georgia,serif"
+                html.append(f'<p style="{style}">' + escape(line) + "</p>")
             if link:
                 plain.extend([source, link])
                 html.append(

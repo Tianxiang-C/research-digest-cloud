@@ -19,7 +19,7 @@ from pathlib import Path
 SOURCE_ROOT = Path(__file__).resolve().parents[1]
 
 ALLOWED_MODES = {
-    "auto", "scan", "preview-daily", "preview-daily-ai",
+    "auto", "daily-brief", "scan", "preview-daily", "preview-daily-ai",
     "preview-weekly", "preview-editorial", "preview-citing", "preview-layout", "mail-test", "probe",
 }
 NON_SENDING_MODES = {

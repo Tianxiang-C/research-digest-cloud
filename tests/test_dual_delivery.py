@@ -354,3 +354,29 @@ def test_daily_rehearsal_no_mail_or_receipts(tmp_path,monkeypatch):
     with pytest.raises(RuntimeError,match='SMTP failure'):
         dual.run_dual(cfg,state,MONDAY,subs,dest,tmp_path,'daily-brief')
     assert all(not global_delivery_at(r) for r in state['papers'].values())
+
+
+def test_selected_daily_weekdays_preserve_manual_and_receipt():
+    cfg, state, subs = setup(1)
+    cfg["settings"]["dual_delivery"].update(
+        daily_time="08:00", daily_weekdays=["monday", "wednesday", "friday"])
+    opts = dual.options(cfg["settings"])
+    monday = MONDAY.replace(hour=8, minute=0)
+    tuesday = monday + timedelta(days=1)
+    assert not dual.due("daily", state, monday - timedelta(minutes=1), opts)
+    assert dual.due("daily", state, monday, opts)
+    assert not dual.due("daily", state, tuesday, opts)
+    assert dual.due("daily", state, tuesday, opts, manual=True)
+    state["dual_delivery"] = {"last_daily_at": tuesday.isoformat()}
+    assert not dual.due("daily", state, tuesday, opts, manual=True)
+
+
+def test_weekly_pause_keeps_automatic_mode_out_of_weekly_review(tmp_path, monkeypatch):
+    cfg, state, subs = setup(1)
+    cfg["settings"]["dual_delivery"].update(weekly_enabled=False, daily_weekdays=["monday"])
+    state["dual_delivery"] = {"activated_at": MONDAY.isoformat()}
+    now = MONDAY + timedelta(days=6, hours=2)
+    def unexpected(*args):
+        pytest.fail("scheduled weekly mode should be disabled")
+    monkeypatch.setattr(dual, "select_weekly", unexpected)
+    dual.run_dual(cfg, state, now, subs, tmp_path / "state.json", tmp_path, mode="auto")

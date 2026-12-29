@@ -115,10 +115,12 @@ def test_production_readiness_diagnostic_does_not_access_secrets():
     assert "Production readiness flag: not enabled" in step["run"]
 
 
-def test_schedule_refresh_preserves_original_four_check_times():
+def test_morning_delivery_check_preserves_original_four_check_times():
     import yaml
     wf = yaml.safe_load((ROOT / ".github/workflows/digest.yml").read_text("utf-8"))
-    assert wf[True]["schedule"] == [{"cron": f"37 {hour} * * *"} for hour in (1,2,6,14)]
+    assert wf[True]["schedule"] == [{"cron": "0 0 * * 1,3,5"}] + [
+        {"cron": f"37 {hour} * * *"} for hour in (1, 2, 6, 14)
+    ]
 
 
 

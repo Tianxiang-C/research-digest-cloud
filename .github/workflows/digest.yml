@@ -10,6 +10,7 @@ on:
     # variable DIGEST_PRODUCTION_ENABLED has been explicitly set to true.
     # Separate cron entries refresh schedule registration without changing the
     # intended local check times or adding a second sending workflow.
+    - cron: '0 0 * * 1,3,5' # 08:00 Beijing time, Mon/Wed/Fri
     - cron: '37 1 * * *'
     - cron: '37 2 * * *'
     - cron: '37 6 * * *'
@@ -21,7 +22,7 @@ on:
         type: choice
         default: preview-daily
         required: true
-        options: [preview-daily, preview-weekly, preview-daily-ai, preview-editorial, scan, auto]
+        options: [preview-daily, preview-weekly, preview-daily-ai, preview-editorial, scan, daily-brief, auto]
 
 permissions:
   contents: read
@@ -51,7 +52,7 @@ jobs:
             echo "Private data checkout is not authorized. Configure repository secret DIGEST_PRIVATE_REPO_TOKEN."
             exit 1
           fi
-          if [ "$RUN_MODE" = auto ] && [ "$PRODUCTION_ENABLED" != true ]; then
+          if { [ "$RUN_MODE" = auto ] || [ "$RUN_MODE" = daily-brief ]; } && [ "$PRODUCTION_ENABLED" != true ]; then
             echo "Auto sending is blocked until the old private cron is disabled and DIGEST_PRODUCTION_ENABLED=true."
             exit 1
           fi

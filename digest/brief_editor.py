@@ -337,7 +337,9 @@ EN_AUDIT = (
     + """
 Independently check draft against abstract. Return only
 {"checks":{"label":"ok","lead":"ok","quotes":"ok","terms":["ok","ok"]}}.
-For each unsupported field replace ok with causality, direction, level, significance, term, number, scope, omission, language or unsupported. Check each term separately in input order for exact technical meaning and idiomatic Chinese. Never approve a misleading headline. Check population, comparison, temporal order, effect direction, uncertainty and limitations. Quotes must support the main finding and be understandable with the lead. Judge fields independently. If draft.keywords is present, return checks.keywords as a list of independent verdicts in input order. Compare each tag to its evidence sentence and the full abstract. Reject invented country, gender, design, constructs or findings. Retain important qualifiers for association, direction, subgroup and statistical significance. Mark a missing tied comparator or an omitted definition, confidence or comparative uncertainty as omission or scope even when the remaining claims are correct. Mark dropped or wrongly assigned analysis levels as level. Never approve a tag merely because its words appear in the evidence sentence."""
+For each unsupported field replace ok with causality, direction, level, significance, term, number, scope, omission, language or unsupported. Check each term separately in input order for exact technical meaning and idiomatic Chinese. Never approve a misleading headline. Check population, comparison, temporal order, effect direction, uncertainty and limitations. Quotes must support the main finding and be understandable with the lead. Judge fields independently. If draft.keywords is present, return checks.keywords as a list of independent verdicts in input order. Compare each tag to its evidence sentence and the full abstract. Reject invented country, gender, design, constructs or findings. Retain important qualifiers for association, direction, subgroup and statistical significance. Mark a missing tied comparator or an omitted definition, confidence or comparative uncertainty as omission or scope even when the remaining claims are correct. Mark dropped or wrongly assigned analysis levels as level. Never approve a tag merely because its words appear in the evidence sentence.
+Review rankings clause by clause. If a lead names the leaders but omits an explicitly tied estimate, a different remission or other outcome definition, or uncertainty in the relative comparison, mark the original lead "omission" or "scope". For a draft finding marked needs_level_repair, return "level" for the original. Make the Chinese repair short while keeping each outcome paired with its correct level.
+For these rejected fields only, optionally add "repairs":{"lead":{"text":"corrected English lead","check":"ok"},"keywords":{"1":{"text":"修正后的中文发现","check":"ok"}}}. Keyword keys are 1-based positions in draft.keywords, not source sentence IDs. Keep the original checks negative. Repair text must be independently checked against the abstract and, for a tag, its same evidence sentence. Include check:"ok" only when the repair resolves the issue without adding unsupported numbers, omitting limitations, or changing another claim. Omit repairs when unsure. Do not rewrite approved fields, quotes, headings, or terms."""
 )
 
 
@@ -347,7 +349,7 @@ _ANALYSIS_LEVELS = (
 )
 
 
-def keyword(value, lines, source):
+def keyword(value, lines, source, *, require_levels=True):
     if not isinstance(value, dict):
         raise ValueError("type")
     group, idx, zh = (value.get(k) for k in ("group", "id", "zh"))
@@ -364,7 +366,7 @@ def keyword(value, lines, source):
     if zh.strip() != zh or re.search(r"[\r\n。！？]", zh) or privacy_reason(zh):
         raise ValueError("privacy")
     evidence = lines[idx - 1]
-    if group == "finding":
+    if require_levels and group == "finding":
         # The short tag must carry any explicitly stated person-level
         # distinction. Pro still verifies which outcome belongs to which level.
         for en_pattern, zh_pattern in _ANALYSIS_LEVELS:
@@ -375,6 +377,69 @@ def keyword(value, lines, source):
     if numbers(zh) - numbers(evidence):
         raise ValueError("number")
     return dict(group=group, id=idx, zh=zh)
+
+
+def repaired_text(entry):
+    if not isinstance(entry, dict) or entry.get("check") != "ok":
+        raise ValueError("unverified")
+    return entry.get("text")
+
+
+def reviewed_keywords(tags, checks, repairs, lines, source, note):
+    if not isinstance(checks, list) or len(checks) != len(tags):
+        note("audit", "keywords", "unverified")
+        return []
+    if not isinstance(repairs, dict):
+        repairs = {}
+    kept = []
+    approved_labels = {
+        tag["zh"]
+        for tag, verdict in zip(tags, checks)
+        if verdict == "ok" and not tag.get("needs_level_repair")
+    }
+    seen = set()
+    for position, (tag, verdict) in enumerate(zip(tags, checks), 1):
+        candidate = tag
+        if verdict != "ok" or tag.get("needs_level_repair"):
+            cause = "level" if tag.get("needs_level_repair") else verdict
+            note(
+                "audit",
+                "keywords",
+                cause if isinstance(cause, str) and cause in REASONS else "unverified",
+            )
+            if (
+                tag["group"] != "finding"
+                or not isinstance(cause, str)
+                or cause not in {"level", "scope", "omission"}
+            ):
+                continue
+            proposed = repairs.get(str(position))
+            if proposed is None:
+                continue
+            try:
+                candidate = keyword(
+                    dict(tag, zh=repaired_text(proposed)), lines, source
+                )
+            except ValueError as exc:
+                note("repair", "keywords", reason(exc))
+                continue
+            if candidate["zh"] in approved_labels or candidate["zh"] in seen:
+                note("repair", "keywords", "duplicate")
+                continue
+            note("repair", "keywords", "accepted")
+        else:
+            candidate = {f: tag[f] for f in ("group", "id", "zh")}
+        if candidate["zh"] not in seen:
+            kept.append(candidate)
+            seen.add(candidate["zh"])
+    return kept
+
+
+def repair_lead(entry, paper):
+    text = field("lead", repaired_text(entry), paper)
+    if numbers(text) - numbers(paper["abstract"]):
+        raise ValueError("number")
+    return text
 
 
 def glossary(value, p):
@@ -664,6 +729,7 @@ def reason(e):
         code
         in {
             "context_gap",
+            "unverified",
             "absent",
             "null",
             "empty",
@@ -838,7 +904,14 @@ def generate(data, save, send=None, *, english_first=False):
                     tag = keyword(raw, lines, r["abstract"])
                 except ValueError as exc:
                     note(k, "draft", "keywords", reason(exc))
-                    continue
+                    if str(exc) != "level":
+                        continue
+                    try:
+                        tag = keyword(raw, lines, r["abstract"], require_levels=False)
+                    except ValueError as other:
+                        note(k, "draft", "keywords", reason(other))
+                        continue
+                    tag["needs_level_repair"] = True
                 if tag["zh"] not in seen_tags:
                     seen_tags.add(tag["zh"])
                     tags.append(dict(tag, evidence=lines[tag["id"] - 1]))
@@ -861,20 +934,27 @@ def generate(data, save, send=None, *, english_first=False):
             state["errors"][k] = "audit_failed"
             continue
         c = dict(ids=[])
+        repairs = audit.get("repairs") if english_first else None
+        if not isinstance(repairs, dict):
+            repairs = {}
         for f in draft:
             code = checks.get(f)
-            if f in ("terms", "keywords"):
+            if f == "keywords":
+                kept = reviewed_keywords(
+                    draft[f],
+                    code,
+                    repairs.get(f),
+                    lines,
+                    r["abstract"],
+                    lambda stage, field_name, why: note(k, stage, field_name, why),
+                )
+                if kept:
+                    c[f] = kept
+            elif f == "terms":
                 if isinstance(code, list) and len(code) == len(draft[f]):
                     kept = [t for t, verdict in zip(draft[f], code) if verdict == "ok"]
                     if kept:
-                        c[f] = [
-                            {
-                                key: value
-                                for key, value in item.items()
-                                if key != "evidence"
-                            }
-                            for item in kept
-                        ]
+                        c[f] = kept
                 if len(c.get(f, [])) != len(draft[f]):
                     note(k, "audit", f, "term")
             elif code == "ok":
@@ -886,6 +966,20 @@ def generate(data, save, send=None, *, english_first=False):
                     f,
                     code if isinstance(code, str) and code in REASONS else "unverified",
                 )
+        if english_first and "lead" in draft and "lead" not in c and "lead" in repairs:
+            verdict = checks.get("lead")
+            if isinstance(verdict, str) and verdict in {
+                "scope",
+                "omission",
+                "level",
+                "significance",
+            }:
+                try:
+                    c["lead"] = repair_lead(repairs["lead"], r)
+                except ValueError as exc:
+                    note(k, "repair", "lead", reason(exc))
+                else:
+                    note(k, "repair", "lead", "accepted")
         if c.get("quotes"):
             c["ids"] = a["ids"]
             if not english_first and not c.get("zh"):

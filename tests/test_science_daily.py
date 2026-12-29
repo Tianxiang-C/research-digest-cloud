@@ -370,3 +370,97 @@ def test_audit_can_keep_evidence_when_ranking_language_is_rejected():
     card = result["approved"]["S1"]
     assert "lead" not in card and card["quotes"] and card["terms"]
     assert dict(stage="audit", field="lead", reason="scope") in result["history"]["S1"]
+
+
+@pytest.mark.parametrize("valid", [True, False])
+def test_english_audit_repairs_remain_local(monkeypatch, valid):
+    paper = dict(
+        P,
+        abstract=(
+            "The first group scored higher at within-person and between-person levels. "
+            "The two estimates were imprecise."
+        ),
+    )
+    calls = []
+
+    def send(prompt, obj, log):
+        calls.append(prompt)
+        if prompt == ed.EN_SELECT:
+            return dict(
+                label="Group differences",
+                lead="The first group was clearly superior.",
+                ids=[1, 2],
+                terms=[dict(en="first group", zh="第一组")],
+                keywords=[
+                    dict(group="variables", id=1, zh="组间得分"),
+                    dict(group="finding", id=1, zh="第一组得分较高"),
+                ],
+            )
+        if prompt == ed.EN_AUDIT:
+            assert obj["draft"]["keywords"][1]["needs_level_repair"] is True
+            return dict(
+                checks=dict(
+                    label="ok",
+                    quotes="ok",
+                    lead="scope",
+                    terms=["ok"],
+                    keywords=["ok", "level"],
+                ),
+                repairs=dict(
+                    lead=dict(
+                        text=(
+                            "The first group scored higher, with uncertainty."
+                            if valid
+                            else "The first group included 999 people."
+                        ),
+                        check="ok",
+                    ),
+                    keywords={
+                        "1": dict(text="不应覆盖变量", check="ok"),
+                        "2": dict(
+                            text=(
+                                "第一组在个体内及个体间得分较高"
+                                if valid
+                                else "第一组个体内得分较高"
+                            ),
+                            check="ok",
+                            id=2,
+                        ),
+                    },
+                    quotes=dict(text="Do not replace evidence.", check="ok"),
+                ),
+            )
+        return dict(categories={"S1": "learning"})
+
+    result = ed.generate({"S1": paper}, lambda _: None, send, english_first=True)
+    card = result["approved"]["S1"]
+    assert calls == [ed.EN_SELECT, ed.EN_AUDIT, ed.PLAN]
+    assert card["quotes"] == [paper["abstract"]]
+    assert card["keywords"][0] == dict(group="variables", id=1, zh="组间得分")
+    if valid:
+        assert card["lead"].endswith("with uncertainty.")
+        assert card["keywords"][1] == dict(
+            group="finding", id=1, zh="第一组在个体内及个体间得分较高"
+        )
+        assert {
+            e["field"]
+            for e in result["history"]["S1"]
+            if e["stage"] == "repair" and e["reason"] == "accepted"
+        } == {"lead", "keywords"}
+    else:
+        assert "lead" not in card and len(card["keywords"]) == 1
+        assert result["accepted"] == ["S1"] and not result["complete"]
+
+
+def test_malformed_keyword_verdicts_cannot_authorize_repairs():
+    paragraph = "An association was observed at the within-person level."
+    tags = [dict(group="finding", id=1, zh="观察到关联", needs_level_repair=True)]
+    repairs = {"1": dict(text="观察到个体内关联", check="ok")}
+    notes = []
+    assert (
+        ed.reviewed_keywords(
+            tags, [], repairs, [paragraph], paragraph, lambda *x: notes.append(x)
+        )
+        == []
+    )
+    assert notes == [("audit", "keywords", "unverified")]

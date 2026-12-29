@@ -464,3 +464,21 @@ def test_malformed_keyword_verdicts_cannot_authorize_repairs():
         == []
     )
     assert notes == [("audit", "keywords", "unverified")]
+
+
+def test_repaired_lead_accepts_equivalent_hyphenated_count_only():
+    repair = dict(check="ok", text="The review included 29 trials.")
+    assert (
+        ed.repair_lead(repair, dict(abstract="Twenty-nine trials were included."))
+        == repair["text"]
+    )
+    assert ed.repair_lead(
+        dict(repair, text="Twenty-nine trials were included."),
+        dict(abstract="The review included 29 trials."),
+    ).startswith("Twenty-nine")
+    for source in (
+        "Twenty-eight trials were included.",
+        "One hundred and twenty-nine trials were included.",
+    ):
+        with pytest.raises(ValueError, match="number"):
+            ed.repair_lead(repair, dict(abstract=source))

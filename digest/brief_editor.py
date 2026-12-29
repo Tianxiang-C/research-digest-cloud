@@ -338,7 +338,7 @@ EN_AUDIT = (
 Independently check draft against abstract. Return only
 {"checks":{"label":"ok","lead":"ok","quotes":"ok","terms":["ok","ok"]}}.
 For each unsupported field replace ok with causality, direction, level, significance, term, number, scope, omission, language or unsupported. Check each term separately in input order for exact technical meaning and idiomatic Chinese. Never approve a misleading headline. Check population, comparison, temporal order, effect direction, uncertainty and limitations. Quotes must support the main finding and be understandable with the lead. Judge fields independently. If draft.keywords is present, return checks.keywords as a list of independent verdicts in input order. Compare each tag to its evidence sentence and the full abstract. Reject invented country, gender, design, constructs or findings. Retain important qualifiers for association, direction, subgroup and statistical significance. Mark a missing tied comparator or an omitted definition, confidence or comparative uncertainty as omission or scope even when the remaining claims are correct. Mark dropped or wrongly assigned analysis levels as level. Never approve a tag merely because its words appear in the evidence sentence.
-Review rankings clause by clause. If a lead names the leaders but omits an explicitly tied estimate, a different remission or other outcome definition, or uncertainty in the relative comparison, mark the original lead "omission" or "scope". For a draft finding marked needs_level_repair, return "level" for the original. Make the Chinese repair short while keeping each outcome paired with its correct level.
+Review rankings clause by clause. If a lead names the leaders but omits an explicitly tied estimate, a different remission or other outcome definition, or uncertainty in the relative comparison, mark the original lead "omission" or "scope". For a draft finding marked needs_level_repair, return "level" for the original. Keep each Chinese repair within 35 characters, including punctuation. Compress repeated wording while preserving whose outcome it is and which level applies. Count characters before returning the repair.
 For these rejected fields only, optionally add "repairs":{"lead":{"text":"corrected English lead","check":"ok"},"keywords":{"1":{"text":"修正后的中文发现","check":"ok"}}}. Keyword keys are 1-based positions in draft.keywords, not source sentence IDs. Keep the original checks negative. Repair text must be independently checked against the abstract and, for a tag, its same evidence sentence. Include check:"ok" only when the repair resolves the issue without adding unsupported numbers, omitting limitations, or changing another claim. Omit repairs when unsure. Do not rewrite approved fields, quotes, headings, or terms."""
 )
 
@@ -435,9 +435,34 @@ def reviewed_keywords(tags, checks, repairs, lines, source, note):
     return kept
 
 
+_TENS = dict(
+    zip(
+        "twenty thirty forty fifty sixty seventy eighty ninety".split(),
+        range(20, 100, 10),
+    )
+)
+_UNITS = dict(zip("one two three four five six seven eight nine".split(), range(1, 10)))
+_COMPOUND_NUMBER = re.compile(
+    r"\b(" + "|".join(_TENS) + r")[-‐‑–](" + "|".join(_UNITS) + r")\b", re.I
+)
+_NUMBER_PREFIX = re.compile(
+    r"\b(?:hundred|thousand|million|billion|minus)(?:[\s-]+and)?[\s-]+$", re.I
+)
+
+
+def lead_numbers(text):
+    # Match standalone hyphenated counts such as "twenty-nine". Ignore tails
+    # of larger spelled-out quantities to avoid accepting 29 for 129.
+    return numbers(text) | {
+        Decimal(_TENS[m[1].lower()] + _UNITS[m[2].lower()])
+        for m in _COMPOUND_NUMBER.finditer(text)
+        if not _NUMBER_PREFIX.search(text[: m.start()])
+    }
+
+
 def repair_lead(entry, paper):
     text = field("lead", repaired_text(entry), paper)
-    if numbers(text) - numbers(paper["abstract"]):
+    if lead_numbers(text) - lead_numbers(paper["abstract"]):
         raise ValueError("number")
     return text
 

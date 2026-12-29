@@ -312,9 +312,17 @@ KEYWORD_GROUPS = {
     "variables": "变量",
     "finding": "发现",
 }
+EN_RANK_QUALIFIERS = """
+For headlines and English leads, report rankings as estimates. When describing the leading results, explicitly name all alternatives tied at the reported precision if the source names them. Keep differing outcome definitions, evidentiary confidence, and uncertainty in direct or indirect comparisons. An interval including no difference does not establish equivalence. If the detail will not fit, omit the ranking claim and report a supported comparison without implying superiority, equality, or certainty.
+"""
+EN_LEVEL_QUALIFIERS = """
+For each Chinese finding tag, preserve whose outcome is described and the exact analysis level (个体内, 个体间, 组内, 组间, etc.) supported for that outcome. When one evidence sentence reports several levels or actor/partner effects, keep their mapping explicit. Never use 人内路径 to mean an intrapersonal or actor association that also appears between persons. Use 患者自身 or the specific actor for the outcome and express the analysis level separately. If a short accurate finding tag is not possible, omit that tag.
+"""
 EN_SELECT = (
     SAFE
     + ACADEMIC
+    + EN_RANK_QUALIFIERS
+    + EN_LEVEL_QUALIFIERS
     + """
 Write an English science magazine brief based only on the numbered abstract. Return
 {"label":"short specific English headline","lead":"two or three concise sentences in English","ids":[2,3],"terms":[{"en":"exact technical phrase","zh":"中文术语"}]}.
@@ -324,10 +332,18 @@ Also return "keywords": [{"group":"sample","id":1,"zh":"简短中文关键词"}]
 EN_AUDIT = (
     SAFE
     + ACADEMIC
+    + EN_RANK_QUALIFIERS
+    + EN_LEVEL_QUALIFIERS
     + """
 Independently check draft against abstract. Return only
 {"checks":{"label":"ok","lead":"ok","quotes":"ok","terms":["ok","ok"]}}.
-For each unsupported field replace ok with causality, direction, level, significance, term, number, scope, omission, language or unsupported. Check each term separately in input order for exact technical meaning and idiomatic Chinese. Never approve a misleading headline. Check population, comparison, temporal order, effect direction, uncertainty and limitations. Quotes must support the main finding and be understandable with the lead. Judge fields independently. If draft.keywords is present, return checks.keywords as a list of independent verdicts in input order. Compare each tag to its evidence sentence and the full abstract. Reject invented country, gender, design, constructs or findings. Retain important qualifiers for association, direction, subgroup and statistical significance."""
+For each unsupported field replace ok with causality, direction, level, significance, term, number, scope, omission, language or unsupported. Check each term separately in input order for exact technical meaning and idiomatic Chinese. Never approve a misleading headline. Check population, comparison, temporal order, effect direction, uncertainty and limitations. Quotes must support the main finding and be understandable with the lead. Judge fields independently. If draft.keywords is present, return checks.keywords as a list of independent verdicts in input order. Compare each tag to its evidence sentence and the full abstract. Reject invented country, gender, design, constructs or findings. Retain important qualifiers for association, direction, subgroup and statistical significance. Mark a missing tied comparator or an omitted definition, confidence or comparative uncertainty as omission or scope even when the remaining claims are correct. Mark dropped or wrongly assigned analysis levels as level. Never approve a tag merely because its words appear in the evidence sentence."""
+)
+
+
+_ANALYSIS_LEVELS = (
+    (r"\bwithin[-–— ](?:person|individual|subject)\b", r"(?:个体|个人|被试|受试者)内"),
+    (r"\bbetween[-–— ](?:person|individual|subject)\b", r"(?:个体|个人|被试|受试者)间"),
 )
 
 
@@ -348,6 +364,12 @@ def keyword(value, lines, source):
     if zh.strip() != zh or re.search(r"[\r\n。！？]", zh) or privacy_reason(zh):
         raise ValueError("privacy")
     evidence = lines[idx - 1]
+    if group == "finding":
+        # The short tag must carry any explicitly stated person-level
+        # distinction. Pro still verifies which outcome belongs to which level.
+        for en_pattern, zh_pattern in _ANALYSIS_LEVELS:
+            if re.search(en_pattern, evidence, re.I) and not re.search(zh_pattern, zh):
+                raise ValueError("level")
     check_scope(evidence, zh)
     semantic_check(source, zh)
     if numbers(zh) - numbers(evidence):

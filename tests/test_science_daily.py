@@ -333,3 +333,40 @@ def test_chinese_keywords_require_source_and_independent_audit(config, monkeypat
     assert config["_science_stats"]["requests"] == 3
     assert daily.render([({}, [paper], {})], NOW, config) == result
     assert config["_science_stats"]["hits"] == 1
+
+
+def test_finding_keyword_preserves_explicit_person_levels():
+    evidence = "Symptoms were associated with scores at both within-person and between-person levels."
+    record = dict(group="finding", id=1, zh="症状与得分相关")
+    for text in (record["zh"], "个体内症状与得分相关", "个体间症状与得分相关"):
+        with pytest.raises(ValueError, match="level"):
+            ed.keyword(dict(record, zh=text), [evidence], evidence)
+    qualified = dict(record, zh="个体内及个体间症状均与得分相关")
+    assert ed.keyword(qualified, [evidence], evidence) == qualified
+    assert (
+        ed.keyword(dict(record, group="variables"), [evidence], evidence)["group"]
+        == "variables"
+    )
+
+
+def test_audit_can_keep_evidence_when_ranking_language_is_rejected():
+    def send(prompt, obj, log):
+        if prompt == ed.EN_SELECT:
+            assert ed.EN_RANK_QUALIFIERS in prompt
+            return dict(
+                label="Group differences",
+                ids=[2, 3],
+                lead="One group was clearly superior.",
+                terms=[dict(en="first group", zh="第一组")],
+            )
+        if prompt == ed.EN_AUDIT:
+            assert ed.EN_RANK_QUALIFIERS in prompt
+            return dict(
+                checks=dict(label="ok", quotes="ok", lead="scope", terms=["ok"])
+            )
+        return dict(categories={"S1": "learning"})
+
+    result = ed.generate({"S1": P}, lambda _: None, send, english_first=True)
+    card = result["approved"]["S1"]
+    assert "lead" not in card and card["quotes"] and card["terms"]
+    assert dict(stage="audit", field="lead", reason="scope") in result["history"]["S1"]

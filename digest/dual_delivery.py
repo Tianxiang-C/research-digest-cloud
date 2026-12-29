@@ -21,7 +21,7 @@ from .metadata import clean_paper
 from .publication import eligible_for_details
 from .ranking import order_records
 from .render import render_digest
-from .schedule import anchor_time
+from .schedule import WEEKDAYS, anchor_time
 from .state import (
     balanced_pending, global_delivery_at, mark_delivered,
     pending, refresh_backlog, save_state,
@@ -34,6 +34,8 @@ LOG = logging.getLogger("research-digest")
 def options(settings: dict) -> dict:
     base = {
         "daily_time": "09:15",
+        "daily_weekdays": tuple(WEEKDAYS),
+        "weekly_enabled": True,
         "daily_max_records": 30,
         "review_daily_max_papers": 15,
         "citation_growth_max_records": 20,
@@ -72,7 +74,10 @@ def due(kind: str, state: dict, now: datetime, opts: dict,
         last = dual.get("last_daily_at")
         if last and str(last)[:10] == now.date().isoformat():
             return False
-        return manual or now.strftime("%H:%M") >= opts["daily_time"]
+        return manual or (
+            now.weekday() in {WEEKDAYS[day] for day in opts.get("daily_weekdays", WEEKDAYS)}
+            and now.strftime("%H:%M") >= opts["daily_time"]
+        )
     if kind != "weekly":
         raise ValueError("unknown dual delivery kind")
     anchor = anchor_time({
@@ -536,8 +541,9 @@ def run_dual(cfg: dict, state: dict, now: datetime, subs: list[dict],
         save_state(state, state_path)
 
     run_weekly = mode in {"auto", "weekly-review", "preview-weekly"}
-    if run_weekly and (is_preview or due(
-            "weekly", state, now, opts, manual=mode == "weekly-review")):
+    scheduled_weekly = mode != "auto" or opts["weekly_enabled"]
+    if run_weekly and (is_preview or (scheduled_weekly and due(
+            "weekly", state, now, opts, manual=mode == "weekly-review"))):
         selected = select_weekly(state, subs, now, settings, opts)
         count = sum(len(records) for records in selected.values())
         if count:

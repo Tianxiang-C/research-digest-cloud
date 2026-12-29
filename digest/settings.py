@@ -222,6 +222,13 @@ def load_config(path: Path = CONFIG) -> dict:
     if not isinstance(options, dict):
         raise ValueError("dual_delivery 必须是对象")
     from .schedule import WEEKDAYS
+    days = options.get("daily_weekdays", list(WEEKDAYS))
+    if (not isinstance(days, list) or not days or
+            any(not isinstance(day, str) or day not in WEEKDAYS for day in days) or
+            len(set(days)) != len(days)):
+        raise ValueError("dual_delivery.daily_weekdays 需要不重复的有效星期")
+    if type(options.get("weekly_enabled", True)) is not bool:
+        raise ValueError("dual_delivery.weekly_enabled 必须为布尔值")
     if options.get("weekly_weekday", "sunday") not in WEEKDAYS:
         raise ValueError("dual_delivery.weekly_weekday 无效")
     for field in ("daily_time", "weekly_time"):

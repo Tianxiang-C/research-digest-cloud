@@ -126,7 +126,7 @@ def test_daily_and_weekly_receipts_do_not_cancel_each_other(tmp_path, monkeypatc
     dest = tmp_path / "data" / "state.json"
     dual.run_dual(cfg, state, SUNDAY, subs, dest, tmp_path / "reports")
     assert len(delivered) == 2, "Sunday 10:17 sends daily and weekly separately"
-    assert "每日学术简报" in delivered[0][0]
+    assert "Research Digest｜学术速递｜" in delivered[0][0]
     assert "每周学术深度综述" in delivered[1][0]
     assert "公开摘要原文节选" in delivered[0][2]
     assert "研究设计" not in delivered[0][2]
@@ -144,7 +144,7 @@ def test_daily_and_weekly_receipts_do_not_cancel_each_other(tmp_path, monkeypatc
     # Next day can announce remaining legacy backlog, without re-reviewing
     # articles already in the previous week's Sunday review.
     dual.run_dual(cfg, state, MONDAY, subs, dest, tmp_path / "reports")
-    assert len(delivered) == 3 and "每日学术简报" in delivered[2][0]
+    assert len(delivered) == 3 and "Research Digest｜学术速递｜" in delivered[2][0]
     assert len(pending(state, "topic")) == 0
     assert not set(k for k,r in state["papers"].items()
                    if r.get("weekly_reviewed_at")) - notified
@@ -232,7 +232,7 @@ def test_weekly_smtp_failure_keeps_daily_receipts_and_retries_safely(
     counts = {"daily": 0, "weekly": 0}
 
     def flaky(subject, html, md):
-        if "每日" in subject:
+        if subject.startswith("Research Digest｜学术速递｜"):
             counts["daily"] += 1
             return
         counts["weekly"] += 1
@@ -348,6 +348,7 @@ def test_daily_rehearsal_no_mail_or_receipts(tmp_path,monkeypatch):
     assert '双语科学速递' in html and html.count('href=')==2
     assert state==original and not dest.exists()
     def fail(subject,body,plain):
+        assert subject.startswith("Research Digest｜学术速递｜")
         assert body==html
         raise RuntimeError('SMTP failure')
     monkeypatch.setattr('digest.mail.deliver',fail)
@@ -380,3 +381,26 @@ def test_weekly_pause_keeps_automatic_mode_out_of_weekly_review(tmp_path, monkey
         pytest.fail("scheduled weekly mode should be disabled")
     monkeypatch.setattr(dual, "select_weekly", unexpected)
     dual.run_dual(cfg, state, now, subs, tmp_path / "state.json", tmp_path, mode="auto")
+
+
+def test_science_selects_citation_links_in_separate_slots():
+    cfg, state, subs = setup(2)
+    cfg["settings"]["_catalog"] = {"journals": [], "terms": []}
+    citation_rows = []
+    for i in range(7):
+        p = paper(i + 10)
+        p.update(key=f"citing:W1:W{i + 20}", record_type="citing_work",
+                 citation_detected_on=f"2026-11-{i + 1:02d}")
+        citation_rows.append(p)
+    numeric = dict(paper(99), record_type="citation_growth")
+    retracted = dict(paper(100), record_type="citing_work", is_retracted=True,
+                     citation_detected_on="2026-11-25")
+    add_papers(state, subs[0]["id"], [numeric, retracted, *citation_rows], MONDAY)
+    before = deepcopy(state)
+    result = dual.select_daily(state, subs, 15, cfg["settings"], source_citations=True)
+    rows = [r["paper"] for records in result.values() for r in records]
+    assert sum(not p.get("record_type") for p in rows) == 2
+    assert [p["key"] for p in rows if p.get("record_type")] == [
+        p["key"] for p in reversed(citation_rows[-5:])
+    ]
+    assert state == before

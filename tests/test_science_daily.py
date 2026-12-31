@@ -482,3 +482,29 @@ def test_repaired_lead_accepts_equivalent_hyphenated_count_only():
     ):
         with pytest.raises(ValueError, match="number"):
             ed.repair_lead(repair, dict(abstract=source))
+
+
+def test_citation_email_has_citing_and_cited_links_without_an_ai_request(
+    config, monkeypatch
+):
+    p = dict(
+        P,
+        key="citing:W12:W34",
+        record_type="citing_work",
+        title="A citing <article>",
+        citation_work_id="W12",
+        citation_target_title="Earlier <study>",
+        publication_date="2026-01-01",
+        citing_paper_publication_date="2025-12-30",
+    )
+
+    def unexpected(*args):
+        pytest.fail("citation details should not require generation")
+
+    monkeypatch.setattr(ed, "request", unexpected)
+    html, plain = daily.render([({}, [p], {})], NOW, config)
+    assert "https://openalex.org/W12" in html and "https://doi.org/10.1234/abc" in html
+    assert "Earlier &lt;study&gt;" in html and "A citing &lt;article&gt;" in html
+    assert "发表 2025-12-30" in plain and "引用了 Earlier <study>" in plain
+    assert config["_science_stats"]["works"] == 0
+    assert config["_science_stats"]["requests"] == 0

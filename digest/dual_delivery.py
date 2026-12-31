@@ -98,8 +98,9 @@ def due(kind: str, state: dict, now: datetime, opts: dict,
 
 def select_daily(state: dict, subs: list[dict], cap: int,
                  settings: dict | None = None, *,
-                 diagnostics: dict | None = None) -> dict[str, list[dict]]:
-    """Round-robin with separate real-paper and count-event budgets in review mode."""
+                 diagnostics: dict | None = None,
+                 source_citations: bool = False) -> dict[str, list[dict]]:
+    """Reserve separate slots for papers and citation updates."""
     if not 1 <= cap <= 200:
         raise ValueError("daily_max_records 必须在 1–200 之间")
     queues = {s["id"]: balanced_pending(pending(state, s["id"])) for s in subs}
@@ -107,11 +108,23 @@ def select_daily(state: dict, subs: list[dict], cap: int,
     review = ((settings or {}).get("dual_delivery") or {}).get("review_style") is True
     spec = (settings or {}).get("_catalog")
     total_cap = cap
-    split = review or bool(spec)
-    events = {sid: [r for r in q if r["paper"].get("record_type") == "citation_growth"]
+    split = review or bool(spec) or source_citations
+    event_types = {"citation_growth", "citing_work"} if source_citations else {"citation_growth"}
+    shown_event = "citing_work" if source_citations else "citation_growth"
+    events = {sid: [r for r in q if r["paper"].get("record_type") == shown_event
+                    and (not source_citations or not r["paper"].get("is_retracted"))]
               for sid, q in queues.items()} if split else {}
+    if source_citations:
+        for queue in events.values():
+            queue.sort(
+                key=lambda record: (
+                    record["paper"].get("citation_detected_on") or "",
+                    record["paper"].get("citing_paper_publication_date") or "",
+                ),
+                reverse=True,
+            )
     if split:
-        queues = {sid: [r for r in q if r["paper"].get("record_type") != "citation_growth"]
+        queues = {sid: [r for r in q if r["paper"].get("record_type") not in event_types]
                   for sid, q in queues.items()}
     queues = rank_queues(queues, settings or {}, subs, preserve_backlog=True,
                          diagnostics=diagnostics)
@@ -148,7 +161,9 @@ def select_daily(state: dict, subs: list[dict], cap: int,
     if diagnostics is not None and review:
         diagnostics["selected_papers"] = len(seen)
         diagnostics["paper_cap"] = cap
-    if review:
+    if source_citations:
+        allocate(events, min(5, total_cap - len(seen)))
+    elif review:
         allocate(events, int(options(settings or {})["citation_growth_max_records"]))
     elif spec:
         allocate(events, min(total_cap - len(seen), int(options(settings)["citation_growth_max_records"])))
@@ -492,10 +507,10 @@ def run_dual(cfg: dict, state: dict, now: datetime, subs: list[dict],
             daily_state = selection_view(state)
         if (settings.get("dual_delivery") or {}).get("review_style") is True:
             diagnostics = {}
-            selected = select_daily(daily_state, subs, int(opts["daily_max_records"]), settings, diagnostics=diagnostics)
+            selected = select_daily(daily_state, subs, int(opts["daily_max_records"]), settings, diagnostics=diagnostics, source_citations=science)
             cfg["_editorial_diagnostics"] = diagnostics
         else:
-            selected = select_daily(daily_state, subs, int(opts["daily_max_records"]), settings)
+            selected = select_daily(daily_state, subs, int(opts["daily_max_records"]), settings, source_citations=science)
         count = sum(len(records) for records in selected.values())
         history_preview = False
         # Count-only alerts must not prevent a real-paper history preview.
@@ -528,7 +543,8 @@ def run_dual(cfg: dict, state: dict, now: datetime, subs: list[dict],
                 LOG.info("每日简报预览完成：%d 条，不发送邮件，不更改已通知状态", count)
                 return
             persist_report("daily", now, html, md, cfg, report_dir)
-            deliver(f"每日学术简报｜{now:%Y-%m-%d}｜{count} 条", html, md)
+            subject = "Research Digest｜学术速递"
+            deliver(f"{subject}｜{now:%Y-%m-%d}", html, md)
             complete_daily(state, selected, subs, now)
             LOG.info("每日简报 SMTP 已接受：%d 条；AI 快读按配置处理", count)
         else:

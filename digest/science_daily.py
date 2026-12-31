@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 import time
 from html import escape
 from . import brief_editor as ed, checkpoint
@@ -97,7 +98,7 @@ def edit(papers, cfg, stats):
         if en and len(done) + len(pending) >= budget:
             break
         if (
-            p.get("record_type") == "citation_growth"
+            p.get("record_type") in {"citation_growth", "citing_work"}
             or not ed._link(p)
             or not eligible_for_details(p, settings)
         ):
@@ -198,7 +199,11 @@ def render(sections, now, cfg):
     stats = cfg["_science_stats"] = dict(
         selected=len(papers), requests=0, hits=0, cache_errors=0
     )
-    works = [p for p in papers.values() if p.get("record_type") != "citation_growth"]
+    works = [
+        p
+        for p in papers.values()
+        if p.get("record_type") not in {"citation_growth", "citing_work"}
+    ]
     stats.update(
         works=len(works),
         events=len(papers) - len(works),
@@ -211,7 +216,7 @@ def render(sections, now, cfg):
     stats["available_after"] = sum(
         bool((p.get("abstract") or "").strip())
         for p in papers.values()
-        if p.get("record_type") != "citation_growth"
+        if p.get("record_type") not in {"citation_growth", "citing_work"}
     )
     stats["english_first"] = bool(cfg["settings"].get("_catalog"))
     fields = ed.EN_FIELDS if stats["english_first"] else ed.FIELDS
@@ -228,7 +233,8 @@ def format_email(papers, edited, now, stats):
         **ed.CATEGORIES,
         "other": ("独立阅读", "Independent reading"),
         "index": ("更多文献", "Further reading"),
-        "events": ("引用动态", "Citation updates"),
+        "citations": ("新发现的施引论文", "Newly discovered citing papers"),
+        "events": ("被引计数变化", "Citation count changes"),
     }
     english = stats.get("english_first")
     header = f"双语科学速递 · {now:%Y-%m-%d}"
@@ -249,13 +255,11 @@ def format_email(papers, edited, now, stats):
         keys = [
             k
             for k in papers
-            if edited.get(k, {}).get(
-                "category",
-                (
-                    "events"
-                    if papers[k].get("record_type") == "citation_growth"
-                    else "index"
-                ),
+            if {
+                "citation_growth": "events",
+                "citing_work": "citations",
+            }.get(
+                papers[k].get("record_type"), edited.get(k, {}).get("category", "index")
             )
             == cat
         ]
@@ -267,6 +271,10 @@ def format_email(papers, edited, now, stats):
             f'<h2 style="border-top:2px solid #116457;padding-top:10px;font-size:19px;color:#116457">{escape(zh)} · {escape(en)}</h2>'
         )
         plain.append(f"\n{zh} · {en}")
+        if cat == "citations":
+            note = "以下引用关系为近期检索发现。论文发表日期可能更早。"
+            plain.append(note)
+            html.append("<p>" + escape(note) + "</p>")
         for k in keys:
             p = papers[k]
             c = edited.get(k, {}).get("card", {})
@@ -276,11 +284,15 @@ def format_email(papers, edited, now, stats):
             if p.get("record_type") == "citation_growth":
                 title = p.get("citation_target_title") or title
                 extra = f"被引次数 {p.get('citation_from_count')} → {p.get('citation_to_count')}"
-            elif p.get("record_type") == "citing_work":
-                extra = "施引对象 " + str(p.get("citation_target_title") or "")
+            citing = p.get("record_type") == "citing_work"
+            date_label = (
+                "发表 " + p["citing_paper_publication_date"]
+                if citing and p.get("citing_paper_publication_date")
+                else p.get("year")
+            )
             info = " · ".join(
                 str(x)
-                for x in [publication_label(p), p.get("journal"), p.get("year"), extra]
+                for x in [publication_label(p), p.get("journal"), date_label, extra]
                 if x
             )
             label = c.get("label", title)
@@ -325,6 +337,18 @@ def format_email(papers, edited, now, stats):
                 html.append(
                     f'<a style="color:#006455" href="{escape(link)}">{escape(source)} ↗</a>'
                 )
+            if citing:
+                target_id = str(p.get("citation_work_id") or "")
+                target = str(p.get("citation_target_title") or target_id)
+                plain.append("引用了 " + target)
+                if re.fullmatch(r"W[0-9]+", target_id):
+                    target_url = "https://openalex.org/" + target_id
+                    plain.append(target_url)
+                    html.append(
+                        f'<p>引用了 <a href="{target_url}">{escape(target)}</a></p>'
+                    )
+                else:
+                    html.append("<p>引用了 " + escape(target) + "</p>")
             plain.append(p.get("apa7", ""))
     html.append("</div></body></html>")
     body = "".join(html)
